@@ -1,3 +1,10 @@
+export type AttendeeStatusFilter =
+  | 'ALL'
+  | 'CONFIRMED'
+  | 'CHECKED_IN'
+  | 'WAITLISTED'
+  | 'CANCELLED';
+
 export interface AttendeeItem {
   registrationId: string;
   ticketCode: string;
@@ -20,8 +27,15 @@ export interface EventAttendeesResponse {
   capacity: number;
   confirmedCount: number;
   checkedInCount: number;
+  cancelledCount: number;
   totalOccupied: number;
   remainingSpots: number;
   waitlistedCount: number;
   attendees: AttendeeItem[];
+  page: number;
+  size: number;
+  totalItems: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
 }

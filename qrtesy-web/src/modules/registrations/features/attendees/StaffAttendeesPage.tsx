@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -26,11 +26,42 @@ import { registrationsApi } from '@/modules/registrations/api/registrationsApi';
 import { formatDateTime, formatEventDate } from '@/shared/lib/dateTime';
 import { ApiError } from '@/shared/types/api';
 import { attendeesApi } from './attendeesApi';
-import type { AttendeeItem } from './attendees.types';
+import type { AttendeeItem, AttendeeStatusFilter } from './attendees.types';
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 5;
+const STORAGE_KEY = 'qrtesy.staff.attendees.state';
 
-type StatusFilter = 'ALL' | 'CONFIRMED' | 'CHECKED_IN' | 'WAITLISTED' | 'CANCELLED';
+interface PersistedRosterState {
+  eventId: string;
+  statusFilter: AttendeeStatusFilter;
+  searchQuery: string;
+  page: number;
+}
+
+function readPersistedState(): PersistedRosterState | null {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedRosterState>;
+    if (!parsed.eventId || typeof parsed.eventId !== 'string') return null;
+    return {
+      eventId: parsed.eventId,
+      statusFilter: parsed.statusFilter ?? 'ALL',
+      searchQuery: typeof parsed.searchQuery === 'string' ? parsed.searchQuery : '',
+      page: typeof parsed.page === 'number' && parsed.page >= 1 ? parsed.page : 1,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedState(state: PersistedRosterState): void {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota / private browsing errors
+  }
+}
 
 function RosterKpiSkeleton() {
   return (
@@ -51,9 +82,9 @@ function RosterKpiSkeleton() {
 function RosterTableSkeletonRows() {
   return (
     <>
-      {Array.from({ length: 6 }).map((_, idx) => (
+      {Array.from({ length: PAGE_SIZE }).map((_, idx) => (
         <tr key={idx}>
-          <td className="px-4 py-3.5">
+          <td className="px-4 py-3.5 sm:pl-6">
             <div className="h-4 w-36 animate-pulse rounded bg-slate-200" />
           </td>
           <td className="px-4 py-3.5">
@@ -71,7 +102,7 @@ function RosterTableSkeletonRows() {
           <td className="px-4 py-3.5">
             <div className="h-5 w-24 animate-pulse rounded-full bg-slate-100" />
           </td>
-          <td className="px-4 py-3.5 text-right">
+          <td className="px-4 py-3.5 text-right sm:pr-6">
             <div className="ml-auto h-7 w-20 animate-pulse rounded-lg bg-slate-100" />
           </td>
         </tr>
@@ -85,10 +116,30 @@ export function StaffAttendeesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [selectedEventId, setSelectedEventId] = useState<string>(routeEventId ?? '');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
-  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [initialState] = useState<PersistedRosterState | null>(() => {
+    const saved = readPersistedState();
+    if (routeEventId) {
+      if (saved && saved.eventId === routeEventId) {
+        return saved;
+      }
+      return {
+        eventId: routeEventId,
+        statusFilter: 'ALL',
+        searchQuery: '',
+        page: 1,
+      };
+    }
+    return saved;
+  });
+
+  const [selectedEventId, setSelectedEventId] = useState<string>(
+    routeEventId ?? initialState?.eventId ?? '',
+  );
+  const [searchQuery, setSearchQuery] = useState<string>(initialState?.searchQuery ?? '');
+  const [statusFilter, setStatusFilter] = useState<AttendeeStatusFilter>(
+    initialState?.statusFilter ?? 'ALL',
+  );
+  const [currentPage, setCurrentPage] = useState<number>(initialState?.page ?? 1);
   const [actionError, setActionError] = useState<string | null>(null);
   const [attendeeToCancel, setAttendeeToCancel] = useState<AttendeeItem | null>(null);
   const [attendeeToUndo, setAttendeeToUndo] = useState<AttendeeItem | null>(null);
@@ -106,19 +157,72 @@ export function StaffAttendeesPage() {
     queryFn: eventsApi.listStaffAll,
   });
 
+  // Sync route param or fallback to persisted/first event
   useEffect(() => {
     if (routeEventId) {
-      setSelectedEventId(routeEventId);
-    } else if (!selectedEventId && events && events.length > 0) {
-      setSelectedEventId(events[0].id);
+      if (routeEventId !== selectedEventId) {
+        const saved = readPersistedState();
+        setSelectedEventId(routeEventId);
+        if (saved && saved.eventId === routeEventId) {
+          setStatusFilter(saved.statusFilter);
+          setSearchQuery(saved.searchQuery);
+          setCurrentPage(saved.page);
+        } else {
+          setStatusFilter('ALL');
+          setSearchQuery('');
+          setCurrentPage(1);
+        }
+      }
+      return;
     }
-  }, [routeEventId, events, selectedEventId]);
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['event-attendees', selectedEventId, searchQuery],
-    queryFn: () => attendeesApi.listByEvent(selectedEventId, searchQuery),
+    if (selectedEventId) {
+      navigate(`/staff/events/${selectedEventId}/attendees`, { replace: true });
+      return;
+    }
+
+    if (events && events.length > 0) {
+      const firstId = events[0].id;
+      setSelectedEventId(firstId);
+      navigate(`/staff/events/${firstId}/attendees`, { replace: true });
+    }
+  }, [routeEventId, events, selectedEventId, navigate]);
+
+  // Persist active roster filters & page across navigation tabs
+  useEffect(() => {
+    if (!selectedEventId) return;
+    writePersistedState({
+      eventId: selectedEventId,
+      statusFilter,
+      searchQuery,
+      page: currentPage,
+    });
+  }, [selectedEventId, statusFilter, searchQuery, currentPage]);
+
+  const {
+    data,
+    isLoading,
+    isFetching,
+    isError,
+  } = useQuery({
+    queryKey: ['event-attendees', selectedEventId, searchQuery, statusFilter, currentPage],
+    queryFn: () =>
+      attendeesApi.listByEvent({
+        eventId: selectedEventId,
+        query: searchQuery,
+        status: statusFilter,
+        page: currentPage - 1,
+        size: PAGE_SIZE,
+      }),
     enabled: Boolean(selectedEventId),
+    placeholderData: keepPreviousData,
   });
+
+  useEffect(() => {
+    if (data && data.totalPages > 0 && currentPage > data.totalPages) {
+      setCurrentPage(data.totalPages);
+    }
+  }, [data, currentPage]);
 
   const promoteMutation = useMutation({
     mutationFn: (registrationId: string) =>
@@ -217,41 +321,22 @@ export function StaffAttendeesPage() {
     }
   };
 
-  const filteredAttendees = useMemo(() => {
-    const list = data?.attendees ?? [];
-    if (statusFilter === 'ALL') return list;
-    return list.filter((item) => item.status === statusFilter);
-  }, [data?.attendees, statusFilter]);
+  const attendees = data?.attendees ?? [];
+  const totalItems = data?.totalItems ?? 0;
+  const totalPages = Math.max(1, data?.totalPages ?? 1);
+  const startItem = totalItems === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const endItem = Math.min(currentPage * PAGE_SIZE, totalItems);
 
-  const statusCounts = useMemo(() => {
-    const list = data?.attendees ?? [];
-    return {
-      ALL: list.length,
-      CONFIRMED: list.filter((a) => a.status === 'CONFIRMED').length,
-      CHECKED_IN: list.filter((a) => a.status === 'CHECKED_IN').length,
-      WAITLISTED: list.filter((a) => a.status === 'WAITLISTED').length,
-      CANCELLED: list.filter((a) => a.status === 'CANCELLED').length,
-    };
-  }, [data?.attendees]);
+  const allTotalCount = data
+    ? data.confirmedCount + data.checkedInCount + data.waitlistedCount + data.cancelledCount
+    : 0;
 
-  const totalItems = filteredAttendees.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
-  const safePage = Math.min(currentPage, totalPages);
-
-  const paginatedAttendees = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredAttendees.slice(start, start + PAGE_SIZE);
-  }, [filteredAttendees, safePage]);
-
-  const startItem = totalItems === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
-  const endItem = Math.min(safePage * PAGE_SIZE, totalItems);
-
-  const filterTabs: Array<{ id: StatusFilter; label: string; count: number }> = [
-    { id: 'ALL', label: 'All', count: statusCounts.ALL },
-    { id: 'CONFIRMED', label: 'Confirmed', count: statusCounts.CONFIRMED },
-    { id: 'CHECKED_IN', label: 'Checked In', count: statusCounts.CHECKED_IN },
-    { id: 'WAITLISTED', label: 'Waitlisted', count: statusCounts.WAITLISTED },
-    { id: 'CANCELLED', label: 'Cancelled', count: statusCounts.CANCELLED },
+  const filterTabs: Array<{ id: AttendeeStatusFilter; label: string; count: number }> = [
+    { id: 'ALL', label: 'All', count: allTotalCount },
+    { id: 'CONFIRMED', label: 'Confirmed', count: data?.confirmedCount ?? 0 },
+    { id: 'CHECKED_IN', label: 'Checked In', count: data?.checkedInCount ?? 0 },
+    { id: 'WAITLISTED', label: 'Waitlisted', count: data?.waitlistedCount ?? 0 },
+    { id: 'CANCELLED', label: 'Cancelled', count: data?.cancelledCount ?? 0 },
   ];
 
   return (
@@ -326,7 +411,7 @@ export function StaffAttendeesPage() {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                placeholder="Filter by attendee name or ticket code..."
+                placeholder="Filter by attendee name, email, or ticket code..."
                 className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3.5 text-sm text-[#16243D] placeholder:text-slate-400 transition focus:border-[#0088EE] focus:bg-white focus:outline-none focus:ring-3 focus:ring-[#0088EE]/15"
               />
             </div>
@@ -443,7 +528,7 @@ export function StaffAttendeesPage() {
         </div>
 
         {/* Responsive Data Table */}
-        <div className="overflow-x-auto">
+        <div className={`overflow-x-auto transition-opacity ${isFetching && !isLoading ? 'opacity-65' : 'opacity-100'}`}>
           <table className="min-w-full divide-y divide-slate-200/80 text-left text-sm">
             <thead className="bg-[#F8FAFC] text-[11px] font-bold uppercase tracking-wider text-slate-500">
               <tr>
@@ -459,7 +544,7 @@ export function StaffAttendeesPage() {
             <tbody className="divide-y divide-slate-100 bg-white">
               {isLoading ? (
                 <RosterTableSkeletonRows />
-              ) : paginatedAttendees.length === 0 ? (
+              ) : attendees.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-12 text-center">
                     <p className="text-sm font-bold text-[#16243D]">
@@ -471,7 +556,7 @@ export function StaffAttendeesPage() {
                   </td>
                 </tr>
               ) : (
-                paginatedAttendees.map((row) => {
+                attendees.map((row) => {
                   const canCancel =
                     isOrganizer && (row.status === 'CONFIRMED' || row.status === 'WAITLISTED');
                   const canPromote =
@@ -580,7 +665,7 @@ export function StaffAttendeesPage() {
           </table>
         </div>
 
-        {/* 10-Item Pagination Footer */}
+        {/* 5-Per-Page Server Pagination Footer */}
         {!isLoading && totalItems > 0 && (
           <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-100 bg-white px-4 py-3.5 sm:flex-row sm:px-6">
             <p className="text-xs text-slate-500">
@@ -592,7 +677,7 @@ export function StaffAttendeesPage() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={safePage <= 1}
+                disabled={currentPage <= 1 || isFetching}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#16243D] transition hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE] disabled:cursor-not-allowed disabled:opacity-45"
               >
@@ -606,7 +691,7 @@ export function StaffAttendeesPage() {
                     (page) =>
                       page === 1 ||
                       page === totalPages ||
-                      Math.abs(page - safePage) <= 1,
+                      Math.abs(page - currentPage) <= 1,
                   )
                   .map((page, idx, arr) => {
                     const prev = arr[idx - 1];
@@ -618,10 +703,11 @@ export function StaffAttendeesPage() {
                         )}
                         <button
                           type="button"
+                          disabled={isFetching}
                           onClick={() => setCurrentPage(page)}
-                          aria-current={page === safePage ? 'page' : undefined}
+                          aria-current={page === currentPage ? 'page' : undefined}
                           className={`min-h-[36px] min-w-[36px] cursor-pointer rounded-xl px-2.5 text-xs font-bold transition ${
-                            page === safePage
+                            page === currentPage
                               ? 'bg-[#0088EE] text-white shadow-2xs'
                               : 'border border-slate-200 bg-white text-slate-600 hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE]'
                           }`}
@@ -635,7 +721,7 @@ export function StaffAttendeesPage() {
 
               <button
                 type="button"
-                disabled={safePage >= totalPages}
+                disabled={currentPage >= totalPages || isFetching}
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#16243D] transition hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE] disabled:cursor-not-allowed disabled:opacity-45"
               >

@@ -10,6 +10,8 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,7 +34,13 @@ public class ListEventAttendeesHandler {
     }
 
     @Transactional(readOnly = true)
-    public EventAttendeesResponse handle(UUID eventId, String rawQuery) {
+    public EventAttendeesResponse handle(
+            UUID eventId,
+            String rawQuery,
+            String rawStatus,
+            int page,
+            int size
+    ) {
         EventEntity event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new DomainException(
                         HttpStatus.NOT_FOUND,
@@ -40,11 +48,22 @@ public class ListEventAttendeesHandler {
                         "Event was not found."
                 ));
 
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 50));
+
+        RegistrationStatus statusFilter = parseStatusFilter(rawStatus);
         String searchPattern = (rawQuery == null || rawQuery.isBlank())
                 ? "%"
                 : "%" + rawQuery.trim().toLowerCase(Locale.ROOT) + "%";
 
-        List<AttendeeItemResponse> attendees = registrationRepository.searchByEventId(eventId, searchPattern)
+        Page<RegistrationEntity> resultPage = registrationRepository.searchPaginatedByEventId(
+                eventId,
+                statusFilter,
+                searchPattern,
+                PageRequest.of(safePage, safeSize)
+        );
+
+        List<AttendeeItemResponse> attendees = resultPage.getContent()
                 .stream()
                 .map(this::toItem)
                 .toList();
@@ -57,6 +76,9 @@ public class ListEventAttendeesHandler {
         );
         int waitlistedCount = (int) registrationRepository.countByEventIdAndStatus(
                 eventId, RegistrationStatus.WAITLISTED
+        );
+        int cancelledCount = (int) registrationRepository.countByEventIdAndStatus(
+                eventId, RegistrationStatus.CANCELLED
         );
         int totalOccupied = confirmedCount + checkedInCount;
         int remainingSpots = Math.max(0, event.getCapacity() - totalOccupied);
@@ -71,11 +93,29 @@ public class ListEventAttendeesHandler {
                 event.getCapacity(),
                 confirmedCount,
                 checkedInCount,
+                cancelledCount,
                 totalOccupied,
                 remainingSpots,
                 waitlistedCount,
-                attendees
+                attendees,
+                resultPage.getNumber(),
+                resultPage.getSize(),
+                resultPage.getTotalElements(),
+                resultPage.getTotalPages(),
+                resultPage.hasNext(),
+                resultPage.hasPrevious()
         );
+    }
+
+    private RegistrationStatus parseStatusFilter(String rawStatus) {
+        if (rawStatus == null || rawStatus.isBlank() || "ALL".equalsIgnoreCase(rawStatus.trim())) {
+            return null;
+        }
+        try {
+            return RegistrationStatus.valueOf(rawStatus.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     private AttendeeItemResponse toItem(RegistrationEntity r) {

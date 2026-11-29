@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { CalendarDays, QrCode, Search, ShieldCheck } from 'lucide-react';
 
 interface AppShellProps {
@@ -7,6 +7,9 @@ interface AppShellProps {
 }
 
 export function AppShell({ children }: AppShellProps) {
+  const { pathname } = useLocation();
+  const isStaffRoute = pathname.startsWith('/staff') && pathname !== '/staff/login';
+
   return (
     <div className="ct-page-backdrop min-h-screen overflow-x-hidden flex flex-col">
       {/* Floating CubeTech-style Navigation Pill */}
@@ -65,19 +68,18 @@ export function AppShell({ children }: AppShellProps) {
               <span className="sm:hidden">Ticket</span>
             </NavLink>
 
-            <NavLink
+            <Link
               to="/staff/dashboard"
-              className={({ isActive }) =>
-                `inline-flex min-h-[42px] items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold text-white shadow-sm transition-all sm:gap-1.5 sm:px-4 sm:text-sm ${
-                  isActive
-                    ? 'bg-[#005BA6] ring-2 ring-[#0088EE]/30'
-                    : 'bg-[#0088EE] hover:bg-[#0070C9] active:bg-[#005BA6]'
-                }`
-              }
+              aria-current={isStaffRoute ? 'page' : undefined}
+              className={`inline-flex min-h-[42px] items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold text-white shadow-sm transition-all sm:gap-1.5 sm:px-4 sm:text-sm ${
+                isStaffRoute
+                  ? 'bg-[#005BA6] ring-2 ring-[#0088EE]/30'
+                  : 'bg-[#0088EE] hover:bg-[#0070C9] active:bg-[#005BA6]'
+              }`}
             >
               <ShieldCheck className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
               <span>Staff</span>
-            </NavLink>
+            </Link>
           </nav>
         </div>
       </header>

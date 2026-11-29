@@ -30,9 +30,12 @@ public class ListEventAttendeesController {
     @GetMapping("/{eventId}/attendees")
     public EventAttendeesResponse listAttendees(
             @PathVariable UUID eventId,
-            @RequestParam(name = "q", required = false) String query
+            @RequestParam(name = "q", required = false) String query,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "5") int size
     ) {
-        return handler.handle(eventId, query);
+        return handler.handle(eventId, query, status, page, size);
     }
 
     @GetMapping("/{eventId}/attendees/export")

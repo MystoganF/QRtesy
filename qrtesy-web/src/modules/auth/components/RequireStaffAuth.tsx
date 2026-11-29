@@ -52,9 +52,11 @@ export function RequireStaffAuth() {
 
   const isOrganizer = staff.role === 'ORGANIZER';
 
+  const isAttendeesRoute =
+    location.pathname === '/staff/attendees' || location.pathname.endsWith('/attendees');
+
   const isRestrictedOrganizerPath =
-    (location.pathname.startsWith('/staff/events') &&
-      !location.pathname.endsWith('/attendees')) ||
+    (location.pathname.startsWith('/staff/events') && !isAttendeesRoute) ||
     location.pathname.startsWith('/staff/audit');
 
   if (!isOrganizer && isRestrictedOrganizerPath) {
@@ -84,7 +86,7 @@ export function RequireStaffAuth() {
             </NavLink>
 
             {isOrganizer && (
-              <NavLink to="/staff/events" className={tabClass}>
+              <NavLink to="/staff/events" end className={tabClass}>
                 <CalendarCog className="h-4 w-4 shrink-0" />
                 <span>Events</span>
               </NavLink>
@@ -95,7 +97,10 @@ export function RequireStaffAuth() {
               <span>Door Check-in</span>
             </NavLink>
 
-            <NavLink to="/staff/attendees" className={tabClass}>
+            <NavLink
+              to="/staff/attendees"
+              className={() => tabClass({ isActive: isAttendeesRoute })}
+            >
               <ClipboardList className="h-4 w-4 shrink-0" />
               <span>Attendees</span>
             </NavLink>

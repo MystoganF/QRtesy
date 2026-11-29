@@ -14,9 +14,16 @@ public record EventAttendeesResponse(
         int capacity,
         int confirmedCount,
         int checkedInCount,
+        int cancelledCount,
         int totalOccupied,
         int remainingSpots,
         int waitlistedCount,
-        List<AttendeeItemResponse> attendees
+        List<AttendeeItemResponse> attendees,
+        int page,
+        int size,
+        long totalItems,
+        int totalPages,
+        boolean hasNext,
+        boolean hasPrevious
 ) {
 }
