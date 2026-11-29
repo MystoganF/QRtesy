@@ -16,6 +16,106 @@ import { RegisterForm } from '@/modules/registrations/features/register/Register
 import { formatEventDate, formatTimeRange } from '@/shared/lib/dateTime';
 import { eventsApi } from '../../api/eventsApi';
 
+function EventDetailsSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading event details" className="space-y-6">
+      {/* Back Button Skeleton */}
+      <div>
+        <div className="h-11 w-48 animate-pulse rounded-xl border border-slate-200 bg-white" />
+      </div>
+
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        {/* Left Column: Event Overview Skeleton (7 cols) */}
+        <section className="ct-card space-y-6 p-5 sm:p-8 lg:col-span-7">
+          {/* Status & Pass Pills */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="h-7 w-36 animate-pulse rounded-full bg-slate-200" />
+            <div className="h-7 w-28 animate-pulse rounded-full bg-slate-100" />
+          </div>
+
+          {/* Title & Description */}
+          <div className="space-y-3">
+            <div className="h-8 w-4/5 animate-pulse rounded-lg bg-slate-200 sm:h-9" />
+            <div className="space-y-2 pt-1">
+              <div className="h-4 w-full animate-pulse rounded bg-slate-100" />
+              <div className="h-4 w-11/12 animate-pulse rounded bg-slate-100" />
+              <div className="h-4 w-2/3 animate-pulse rounded bg-slate-100" />
+            </div>
+          </div>
+
+          {/* Date, Time & Venue Tiles */}
+          <div className="grid gap-3.5 border-t border-slate-100 pt-6 sm:grid-cols-2">
+            <div className="flex items-start gap-3 rounded-xl border border-slate-100 bg-[#F8FAFC] p-3.5">
+              <div className="h-10 w-10 shrink-0 animate-pulse rounded-xl bg-slate-200" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3 w-12 animate-pulse rounded bg-slate-200" />
+                <div className="h-4 w-32 animate-pulse rounded bg-slate-200" />
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 rounded-xl border border-slate-100 bg-[#F8FAFC] p-3.5">
+              <div className="h-10 w-10 shrink-0 animate-pulse rounded-xl bg-slate-200" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3 w-24 animate-pulse rounded bg-slate-200" />
+                <div className="h-4 w-36 animate-pulse rounded bg-slate-200" />
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 rounded-xl border border-slate-100 bg-[#F8FAFC] p-3.5 sm:col-span-2">
+              <div className="h-10 w-10 shrink-0 animate-pulse rounded-xl bg-slate-200" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3 w-14 animate-pulse rounded bg-slate-200" />
+                <div className="h-4 w-60 max-w-full animate-pulse rounded bg-slate-200" />
+              </div>
+            </div>
+          </div>
+
+          {/* Seat Capacity Progress Bar */}
+          <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-white p-4">
+            <div className="flex items-center justify-between">
+              <div className="h-4 w-36 animate-pulse rounded bg-slate-200" />
+              <div className="h-4 w-24 animate-pulse rounded bg-slate-100" />
+            </div>
+            <div className="h-2 w-full animate-pulse rounded-full bg-slate-100" />
+          </div>
+
+          {/* Trust Highlights */}
+          <div className="flex flex-wrap items-center gap-4 border-t border-slate-100 pt-4">
+            <div className="h-4 w-36 animate-pulse rounded bg-slate-100" />
+            <div className="h-4 w-36 animate-pulse rounded bg-slate-100" />
+            <div className="h-4 w-40 animate-pulse rounded bg-slate-100" />
+          </div>
+        </section>
+
+        {/* Right Column: Registration Form Skeleton (5 cols) */}
+        <aside className="ct-card space-y-5 p-5 sm:p-7 lg:col-span-5">
+          <div className="flex items-start gap-3">
+            <div className="h-11 w-11 shrink-0 animate-pulse rounded-xl bg-slate-200" />
+            <div className="flex-1 space-y-2">
+              <div className="h-5 w-44 animate-pulse rounded bg-slate-200" />
+              <div className="h-3.5 w-full animate-pulse rounded bg-slate-100" />
+              <div className="h-3.5 w-4/5 animate-pulse rounded bg-slate-100" />
+            </div>
+          </div>
+
+          <div className="space-y-4 pt-1">
+            {[1, 2, 3].map((field) => (
+              <div key={field} className="space-y-1.5">
+                <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+                <div className="h-[46px] w-full animate-pulse rounded-xl bg-slate-100" />
+              </div>
+            ))}
+
+            <div className="pt-1">
+              <div className="h-12 w-full animate-pulse rounded-xl bg-slate-200" />
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
 export function EventDetailsPage() {
   const { eventId } = useParams<{ eventId: string }>();
 
@@ -26,15 +126,7 @@ export function EventDetailsPage() {
   });
 
   if (isLoading) {
-    return (
-      <div className="space-y-6">
-        <div className="h-10 w-36 animate-pulse rounded-xl bg-slate-200" />
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="ct-card h-96 animate-pulse p-6 lg:col-span-7" />
-          <div className="ct-card h-96 animate-pulse p-6 lg:col-span-5" />
-        </div>
-      </div>
-    );
+    return <EventDetailsSkeleton />;
   }
 
   if (isError || !event) {
