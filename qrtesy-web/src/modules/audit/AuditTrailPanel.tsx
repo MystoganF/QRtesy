@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowUpCircle,
@@ -16,15 +16,13 @@ import {
 } from 'lucide-react';
 import { formatDateTime } from '@/shared/lib/dateTime';
 import { auditApi } from './auditApi';
-import type { AuditAction } from './audit.types';
+import type { AuditAction, AuditCategoryFilter } from './audit.types';
 
 interface AuditTrailPanelProps {
   events: Array<{ id: string; title: string }>;
 }
 
-const PAGE_SIZE = 10;
-
-type ActionFilter = 'ALL' | 'CHECKINS' | 'WAITLIST_CANCEL' | 'EVENTS';
+const PAGE_SIZE = 5;
 
 function ActionBadge({ action }: { action: AuditAction }) {
   switch (action) {
@@ -104,55 +102,42 @@ function AuditSkeletonRows() {
 
 export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
   const [selectedEventId, setSelectedEventId] = useState<string>('');
-  const [actionFilter, setActionFilter] = useState<ActionFilter>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<AuditCategoryFilter>('ALL');
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   const {
-    data: logs,
+    data,
     isLoading,
     isFetching,
     isError,
     refetch,
   } = useQuery({
-    queryKey: ['staff-audit-logs', selectedEventId],
-    queryFn: () => auditApi.listRecent(selectedEventId || undefined, 100),
+    queryKey: ['staff-audit-logs', selectedEventId, categoryFilter, currentPage],
+    queryFn: () =>
+      auditApi.listPaginated({
+        eventId: selectedEventId || undefined,
+        category: categoryFilter,
+        page: currentPage - 1,
+        size: PAGE_SIZE,
+      }),
+    placeholderData: keepPreviousData,
     refetchInterval: 10000,
   });
 
-  const filteredLogs = useMemo(() => {
-    const items = logs ?? [];
-    if (actionFilter === 'ALL') return items;
-    if (actionFilter === 'CHECKINS') {
-      return items.filter(
-        (l) => l.action === 'TICKET_CHECKED_IN' || l.action === 'CHECKIN_UNDONE',
-      );
+  const logs = data?.items ?? [];
+  const totalItems = data?.totalItems ?? 0;
+  const totalPages = Math.max(1, data?.totalPages ?? 1);
+
+  useEffect(() => {
+    if (data && data.totalPages > 0 && currentPage > data.totalPages) {
+      setCurrentPage(data.totalPages);
     }
-    if (actionFilter === 'WAITLIST_CANCEL') {
-      return items.filter(
-        (l) => l.action === 'WAITLIST_PROMOTED' || l.action === 'REGISTRATION_CANCELLED',
-      );
-    }
-    return items.filter(
-      (l) =>
-        l.action === 'EVENT_CREATED' ||
-        l.action === 'EVENT_UPDATED' ||
-        l.action === 'EVENT_CLOSED',
-    );
-  }, [logs, actionFilter]);
+  }, [data, currentPage]);
 
-  const totalItems = filteredLogs.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
-  const safePage = Math.min(currentPage, totalPages);
+  const startItem = totalItems === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const endItem = Math.min(currentPage * PAGE_SIZE, totalItems);
 
-  const paginatedLogs = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredLogs.slice(start, start + PAGE_SIZE);
-  }, [filteredLogs, safePage]);
-
-  const startItem = totalItems === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
-  const endItem = Math.min(safePage * PAGE_SIZE, totalItems);
-
-  const filterButtons: Array<{ id: ActionFilter; label: string }> = [
+  const filterButtons: Array<{ id: AuditCategoryFilter; label: string }> = [
     { id: 'ALL', label: 'All Activity' },
     { id: 'CHECKINS', label: 'Check-ins' },
     { id: 'WAITLIST_CANCEL', label: 'Promotions & Cancellations' },
@@ -211,13 +196,13 @@ export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
       {/* Category Filter Pills */}
       <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-4">
         {filterButtons.map((btn) => {
-          const active = actionFilter === btn.id;
+          const active = categoryFilter === btn.id;
           return (
             <button
               key={btn.id}
               type="button"
               onClick={() => {
-                setActionFilter(btn.id);
+                setCategoryFilter(btn.id);
                 setCurrentPage(1);
               }}
               className={`min-h-[36px] cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
@@ -244,7 +229,7 @@ export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
 
       {isLoading ? (
         <AuditSkeletonRows />
-      ) : paginatedLogs.length === 0 ? (
+      ) : logs.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] py-10 text-center">
           <p className="text-sm font-bold text-[#16243D]">No recorded actions found</p>
           <p className="mt-1 text-xs text-slate-500">
@@ -253,8 +238,8 @@ export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
         </div>
       ) : (
         <>
-          <div className="divide-y divide-slate-100">
-            {paginatedLogs.map((log) => (
+          <div className={`divide-y divide-slate-100 transition-opacity ${isFetching ? 'opacity-65' : 'opacity-100'}`}>
+            {logs.map((log) => (
               <div
                 key={log.id}
                 className="flex flex-col justify-between gap-2 py-3.5 text-xs sm:flex-row sm:items-center"
@@ -285,7 +270,7 @@ export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
             ))}
           </div>
 
-          {/* 10-Per-Page Pagination Controls */}
+          {/* 5-Per-Page Server Pagination Controls */}
           <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-100 pt-4 sm:flex-row">
             <p className="text-xs text-slate-500">
               Showing <span className="font-bold text-[#16243D]">{startItem}</span>–
@@ -296,7 +281,7 @@ export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={safePage <= 1}
+                disabled={currentPage <= 1 || isFetching}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#16243D] transition hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE] disabled:cursor-not-allowed disabled:opacity-45"
               >
@@ -310,7 +295,7 @@ export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
                     (page) =>
                       page === 1 ||
                       page === totalPages ||
-                      Math.abs(page - safePage) <= 1,
+                      Math.abs(page - currentPage) <= 1,
                   )
                   .map((page, idx, arr) => {
                     const prev = arr[idx - 1];
@@ -322,10 +307,11 @@ export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
                         )}
                         <button
                           type="button"
+                          disabled={isFetching}
                           onClick={() => setCurrentPage(page)}
-                          aria-current={page === safePage ? 'page' : undefined}
+                          aria-current={page === currentPage ? 'page' : undefined}
                           className={`min-h-[36px] min-w-[36px] cursor-pointer rounded-xl px-2.5 text-xs font-bold transition ${
-                            page === safePage
+                            page === currentPage
                               ? 'bg-[#0088EE] text-white shadow-2xs'
                               : 'border border-slate-200 bg-white text-slate-600 hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE]'
                           }`}
@@ -339,7 +325,7 @@ export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
 
               <button
                 type="button"
-                disabled={safePage >= totalPages}
+                disabled={currentPage >= totalPages || isFetching}
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#16243D] transition hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE] disabled:cursor-not-allowed disabled:opacity-45"
               >
