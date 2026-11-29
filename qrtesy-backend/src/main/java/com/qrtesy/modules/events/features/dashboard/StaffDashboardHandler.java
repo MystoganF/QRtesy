@@ -23,8 +23,14 @@ public class StaffDashboardHandler {
         this.manilaZoneId = manilaZoneId;
     }
 
+
     @Transactional(readOnly = true)
     public StaffDashboardResponse handle() {
+        return handle(0, 5);
+    }
+
+    @Transactional(readOnly = true)
+    public StaffDashboardResponse handle(int page, int size) {
         Instant now = Instant.now();
         List<DashboardEventProjection> rows = eventRepository.findAllDashboardSummaries();
 
@@ -37,11 +43,11 @@ public class StaffDashboardHandler {
         int totalNoShows = 0;
         int totalWaitlisted = 0;
 
-        List<DashboardEventSummary> summaries = rows.stream()
+        List<DashboardEventSummary> allSummaries = rows.stream()
                 .map(row -> toSummary(row, now))
                 .toList();
 
-        for (DashboardEventSummary s : summaries) {
+        for (DashboardEventSummary s : allSummaries) {
             if (EventStatus.PUBLISHED.name().equals(s.status())) {
                 publishedEvents++;
             } else if (EventStatus.DRAFT.name().equals(s.status())) {
@@ -60,8 +66,17 @@ public class StaffDashboardHandler {
                 ? Math.round((totalCheckedIn * 1000.0) / totalOccupied) / 10.0
                 : 0.0;
 
+        int safeSize = Math.max(1, Math.min(size, 50));
+        int totalItems = allSummaries.size();
+        int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+        int safePage = totalPages == 0 ? 0 : Math.max(0, Math.min(page, totalPages - 1));
+
+        int fromIndex = Math.min(safePage * safeSize, totalItems);
+        int toIndex = Math.min(fromIndex + safeSize, totalItems);
+        List<DashboardEventSummary> pagedEvents = allSummaries.subList(fromIndex, toIndex);
+
         return new StaffDashboardResponse(
-                summaries.size(),
+                totalItems,
                 publishedEvents,
                 draftEvents,
                 closedEvents,
@@ -71,7 +86,13 @@ public class StaffDashboardHandler {
                 totalNoShows,
                 totalWaitlisted,
                 overallRate,
-                summaries
+                pagedEvents,
+                safePage,
+                safeSize,
+                totalItems,
+                totalPages,
+                safePage + 1 < totalPages,
+                safePage > 0
         );
     }
 
@@ -111,4 +132,6 @@ public class StaffDashboardHandler {
                 rate
         );
     }
+
+
 }
