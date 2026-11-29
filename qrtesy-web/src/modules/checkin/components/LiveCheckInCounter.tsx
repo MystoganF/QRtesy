@@ -9,7 +9,7 @@ interface LiveCheckInCounterProps {
 export function LiveCheckInCounter({ eventId }: LiveCheckInCounterProps) {
   const { data, isLoading } = useQuery({
     queryKey: ['event-attendees', eventId],
-    queryFn: () => attendeesApi.listByEvent(eventId),
+    queryFn: () => attendeesApi.listByEvent({ eventId, page: 0, size: 5 }),
     enabled: Boolean(eventId),
     refetchInterval: 5000,
   });

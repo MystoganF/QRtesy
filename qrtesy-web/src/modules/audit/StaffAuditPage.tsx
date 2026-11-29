@@ -4,8 +4,8 @@ import { AuditTrailPanel } from './AuditTrailPanel';
 
 export function StaffAuditPage() {
   const { data } = useQuery({
-    queryKey: ['staff-dashboard'],
-    queryFn: dashboardApi.getSummary,
+    queryKey: ['staff-dashboard-audit-events'],
+    queryFn: () => dashboardApi.getSummary(0, 100),
   });
 
   const events = (data?.events ?? []).map((ev) => ({
