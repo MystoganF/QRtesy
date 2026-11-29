@@ -1,17 +1,24 @@
 @import "tailwindcss";
+@import "./shared/styles/tokens.css";
 
 @layer base {
-  body {
-    background-color: #f8fafc;
-    color: #0f172a;
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    -webkit-font-smoothing: antialiased;
+  html {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: var(--ct-bg-canvas);
+    color: var(--ct-ink-primary);
+    scroll-behavior: smooth;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
-  select:not(:disabled),
   a[href],
+  select:not(:disabled),
   input[type="checkbox"]:not(:disabled),
   input[type="radio"]:not(:disabled) {
     cursor: pointer;
@@ -22,9 +29,26 @@
   input:disabled {
     cursor: not-allowed;
   }
+}
 
-  ::selection {
-    background-color: #0f172a;
-    color: #ffffff;
-  }
+/* Subtle CubeTech atmospheric top wash */
+.ct-page-backdrop {
+  background-color: var(--ct-bg-canvas);
+  background-image:
+    radial-gradient(circle at 88% 0%, rgba(0, 136, 238, 0.07) 0%, transparent 42%),
+    radial-gradient(circle at 12% 10%, rgba(14, 165, 233, 0.04) 0%, transparent 36%);
+}
+
+.ct-card {
+  background-color: var(--ct-bg-surface);
+  border: 1px solid var(--ct-border);
+  border-radius: 1rem;
+  box-shadow: var(--ct-shadow-card);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.ct-card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: var(--ct-primary-border);
+  box-shadow: var(--ct-shadow-card-hover);
 }

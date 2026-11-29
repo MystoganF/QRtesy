@@ -5,6 +5,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -129,4 +132,22 @@ public interface RegistrationRepository extends JpaRepository<RegistrationEntity
             WHERE r.id = :registrationId
             """)
     Optional<RegistrationEntity> findByIdForUpdate(@Param("registrationId") UUID registrationId);
+
+    @Query("""
+        SELECT r FROM RegistrationEntity r
+        WHERE r.eventId = :eventId
+          AND (:status IS NULL OR r.status = :status)
+          AND (
+              LOWER(r.fullName) LIKE :searchPattern
+              OR LOWER(r.email) LIKE :searchPattern
+              OR LOWER(r.ticketCode) LIKE :searchPattern
+          )
+        ORDER BY r.registeredAt DESC, r.id DESC
+        """)
+    Page<RegistrationEntity> searchPaginatedByEventId(
+            @Param("eventId") UUID eventId,
+            @Param("status") RegistrationStatus status,
+            @Param("searchPattern") String searchPattern,
+            Pageable pageable
+    );
 }

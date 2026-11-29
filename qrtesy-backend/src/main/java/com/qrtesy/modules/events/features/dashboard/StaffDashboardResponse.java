@@ -13,6 +13,12 @@ public record StaffDashboardResponse(
         int totalNoShows,
         int totalWaitlisted,
         double overallCheckInRatePercent,
-        List<DashboardEventSummary> events
+        List<DashboardEventSummary> events,
+        int page,
+        int size,
+        int totalItems,
+        int totalPages,
+        boolean hasNext,
+        boolean hasPrevious
 ) {
 }

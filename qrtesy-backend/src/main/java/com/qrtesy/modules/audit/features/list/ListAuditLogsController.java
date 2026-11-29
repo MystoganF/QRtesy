@@ -1,6 +1,5 @@
 package com.qrtesy.modules.audit.features.list;
 
-import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,10 +17,12 @@ public class ListAuditLogsController {
     }
 
     @GetMapping
-    public List<AuditLogItemResponse> listRecent(
+    public AuditLogPageResponse listRecent(
             @RequestParam(required = false) UUID eventId,
-            @RequestParam(defaultValue = "25") int limit
+            @RequestParam(required = false) String category,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "5") int size
     ) {
-        return handler.handle(eventId, limit);
+        return handler.handle(eventId, category, page, size);
     }
 }

@@ -7,7 +7,7 @@ interface QrCameraScannerProps {
   disabled?: boolean;
 }
 
-const SCAN_COOLDOWN_MS = 3000;
+const SCAN_COOLDOWN_MS = 2200;
 
 export function QrCameraScanner({ onScan, disabled = false }: QrCameraScannerProps) {
   const rawId = useId();
@@ -72,7 +72,7 @@ export function QrCameraScanner({ onScan, disabled = false }: QrCameraScannerPro
           },
           () => {
             // Ignore frame-by-frame decode misses while scanning
-          }
+          },
         );
 
         if (!cancelled) {
@@ -110,13 +110,18 @@ export function QrCameraScanner({ onScan, disabled = false }: QrCameraScannerPro
   }, [cameraActive, readerElementId]);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-sm font-semibold text-slate-900">Camera QR Scanner</p>
-          <p className="text-xs text-slate-500">
-            Scan attendee entry passes directly or type the ticket code below.
-          </p>
+    <div className="rounded-2xl border border-slate-200/90 bg-[#F8FAFC] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EBF6FF] text-[#0088EE]">
+            <Camera className="h-5 w-5" />
+          </span>
+          <div>
+            <p className="text-sm font-bold text-[#16243D]">Camera QR Scanner</p>
+            <p className="text-xs text-slate-500">
+              Scan attendee QR passes directly or enter the code below.
+            </p>
+          </div>
         </div>
 
         <button
@@ -127,18 +132,18 @@ export function QrCameraScanner({ onScan, disabled = false }: QrCameraScannerPro
           }}
           className={
             cameraActive
-              ? 'inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100'
-              : 'inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800'
+              ? 'inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#16243D] shadow-2xs transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700'
+              : 'inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#0088EE] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#0070C9] active:bg-[#005BA6]'
           }
         >
           {cameraActive ? (
             <>
-              <CameraOff className="h-3.5 w-3.5" />
+              <CameraOff className="h-4 w-4" />
               <span>Stop Camera</span>
             </>
           ) : (
             <>
-              <Camera className="h-3.5 w-3.5" />
+              <Camera className="h-4 w-4" />
               <span>Start Camera</span>
             </>
           )}
@@ -148,18 +153,18 @@ export function QrCameraScanner({ onScan, disabled = false }: QrCameraScannerPro
       {cameraError && (
         <div
           role="alert"
-          className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800"
+          className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
           <span>{cameraError}</span>
         </div>
       )}
 
       {cameraActive && (
-        <div className="relative mt-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-950">
+        <div className="relative mt-3.5 overflow-hidden rounded-xl border border-slate-200 bg-slate-950">
           {starting && (
             <div className="flex items-center justify-center gap-2 py-12 text-xs font-medium text-slate-300">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin text-[#0088EE]" />
               <span>Initializing camera...</span>
             </div>
           )}

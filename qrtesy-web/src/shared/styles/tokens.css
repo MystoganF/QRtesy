@@ -1,59 +1,39 @@
 :root {
-  --bg-page: #f8fafc;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f1f5f9;
+  /* CubeTech Brand Palette */
+  --ct-primary: #0088ee;
+  --ct-primary-hover: #0070c9;
+  --ct-primary-active: #005ba6;
+  --ct-primary-soft: #ebf6ff;
+  --ct-primary-border: #bae0ff;
 
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
+  /* Neutral Surfaces & Ink */
+  --ct-bg-canvas: #f6f9fc;
+  --ct-bg-surface: #ffffff;
+  --ct-bg-subtle: #f1f5f9;
+  --ct-ink-primary: #16243d;
+  --ct-ink-secondary: #475569;
+  --ct-ink-muted: #64748b;
+  --ct-border: #e2e8f0;
+  --ct-border-strong: #cbd5e1;
 
-  --border-subtle: #e2e8f0;
-  --border-strong: #cbd5e1;
+  /* Semantic Status Tokens */
+  --ct-success-bg: #ecfdf5;
+  --ct-success-text: #047857;
+  --ct-success-border: #a7f3d0;
+  --ct-success-dot: #10b981;
 
-  --accent-primary: #0f172a;
-  --accent-primary-hover: #1e293b;
-  --accent-text: #ffffff;
+  --ct-warning-bg: #fffbeb;
+  --ct-warning-text: #b45309;
+  --ct-warning-border: #fde68a;
+  --ct-warning-dot: #f59e0b;
 
-  --status-success-bg: #ecfdf5;
-  --status-success-border: #6ee7b7;
-  --status-success-text: #065f46;
+  --ct-danger-bg: #fff1f2;
+  --ct-danger-text: #be123c;
+  --ct-danger-border: #fecdd3;
+  --ct-danger-dot: #f43f5e;
 
-  --status-warning-bg: #fffbeb;
-  --status-warning-border: #fcd34d;
-  --status-warning-text: #92400e;
-
-  --status-danger-bg: #fef2f2;
-  --status-danger-border: #fca5a5;
-  --status-danger-text: #991b1b;
-
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06);
-
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  font-family: var(--font-sans);
-  background-color: var(--bg-page);
-  color: var(--text-primary);
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-}
-
-button,
-input,
-select {
-  font-family: inherit;
+  /* Elevation & Radii */
+  --ct-shadow-card: 0 4px 20px -2px rgba(22, 36, 61, 0.05), 0 1px 3px 0 rgba(22, 36, 61, 0.04);
+  --ct-shadow-card-hover: 0 12px 28px -4px rgba(0, 136, 238, 0.12), 0 4px 10px -2px rgba(22, 36, 61, 0.05);
+  --ct-shadow-nav: 0 4px 24px -4px rgba(22, 36, 61, 0.06);
 }
