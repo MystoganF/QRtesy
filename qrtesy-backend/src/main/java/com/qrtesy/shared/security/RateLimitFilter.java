@@ -25,6 +25,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final long WINDOW_MILLIS = 60_000L;
+    private static final String REGISTRATIONS_PREFIX = "/api/registrations/";
+    private static final String CANCEL_SUFFIX = "/cancel";
 
     private final int lookupLimitPerMinute;
     private final int checkInLimitPerMinute;
@@ -62,7 +64,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private RateRule resolveRule(String method, String path, HttpServletRequest request) {
-        if (HttpMethod.GET.matches(method) && "/api/registrations/lookup".equals(path)) {
+        if (isTicketLookupOrCancel(method, path)) {
             return new RateRule(
                     "lookup:" + resolveClientIp(request),
                     lookupLimitPerMinute,
@@ -81,6 +83,28 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         return null;
+    }
+
+    private boolean isTicketLookupOrCancel(String method, String path) {
+        if (!path.startsWith(REGISTRATIONS_PREFIX) || path.length() <= REGISTRATIONS_PREFIX.length()) {
+            return false;
+        }
+        String remainder = path.substring(REGISTRATIONS_PREFIX.length());
+
+        // Matches GET /api/registrations/{ticketCode}
+        if (HttpMethod.GET.matches(method) && !remainder.contains("/")) {
+            return true;
+        }
+
+        // Matches POST /api/registrations/{ticketCode}/cancel
+        if (HttpMethod.POST.matches(method)
+                && remainder.endsWith(CANCEL_SUFFIX)
+                && remainder.length() > CANCEL_SUFFIX.length()) {
+            String codePart = remainder.substring(0, remainder.length() - CANCEL_SUFFIX.length());
+            return !codePart.contains("/");
+        }
+
+        return false;
     }
 
     private boolean tryConsume(String key, int maxRequests) {
@@ -122,10 +146,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private String resolveClientIp(HttpServletRequest request) {
+        String cfIp = request.getHeader("CF-Connecting-IP");
+        if (cfIp != null && !cfIp.isBlank()) {
+            return cfIp.trim();
+        }
+
         String forwardedFor = request.getHeader("X-Forwarded-For");
         if (forwardedFor != null && !forwardedFor.isBlank()) {
-            return forwardedFor.split(",")[0].trim();
+            String[] hops = forwardedFor.split(",");
+            String lastHop = hops[hops.length - 1].trim();
+            if (!lastHop.isEmpty()) {
+                return lastHop;
+            }
         }
+
         return request.getRemoteAddr();
     }
 
