@@ -10,6 +10,7 @@ import { StaffLoginPage } from '@/modules/auth/features/login/StaffLoginPage';
 import { RequireStaffAuth } from '@/modules/auth/components/RequireStaffAuth';
 import { DoorCheckInPage } from '@/modules/checkin/features/scan/DoorCheckInPage';
 import { StaffAttendeesPage } from '@/modules/registrations/features/attendees/StaffAttendeesPage';
+import { StaffAuditPage } from '@/modules/audit/StaffAuditPage';
 
 export const router = createBrowserRouter([
   {
@@ -31,6 +32,7 @@ export const router = createBrowserRouter([
           { path: 'checkin', element: <DoorCheckInPage /> },
           { path: 'attendees', element: <StaffAttendeesPage /> },
           { path: 'events/:eventId/attendees', element: <StaffAttendeesPage /> },
+          { path: 'audit', element: <StaffAuditPage /> },
         ],
       },
     ],

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarCog,
   ClipboardList,
+  History,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -51,11 +52,12 @@ export function RequireStaffAuth() {
 
   const isOrganizer = staff.role === 'ORGANIZER';
 
-  if (
-    !isOrganizer &&
-    location.pathname.startsWith('/staff/events') &&
-    !location.pathname.endsWith('/attendees')
-  ) {
+  const isRestrictedOrganizerPath =
+    (location.pathname.startsWith('/staff/events') &&
+      !location.pathname.endsWith('/attendees')) ||
+    location.pathname.startsWith('/staff/audit');
+
+  if (!isOrganizer && isRestrictedOrganizerPath) {
     return <Navigate to="/staff/checkin" replace />;
   }
 
@@ -72,7 +74,6 @@ export function RequireStaffAuth() {
       {/* Staff Workspace Command Bar */}
       <section aria-label="Staff workspace navigation" className="ct-card p-3.5 sm:p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          {/* Primary Workspace Tabs */}
           <nav
             aria-label="Staff sections"
             className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0"
@@ -98,6 +99,13 @@ export function RequireStaffAuth() {
               <ClipboardList className="h-4 w-4 shrink-0" />
               <span>Attendees</span>
             </NavLink>
+
+            {isOrganizer && (
+              <NavLink to="/staff/audit" className={tabClass}>
+                <History className="h-4 w-4 shrink-0" />
+                <span>Audit Trail</span>
+              </NavLink>
+            )}
           </nav>
 
           {/* Active Staff Identity & Sign Out */}
