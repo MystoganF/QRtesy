@@ -4,7 +4,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowUpCircle,
-  Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -23,8 +22,9 @@ import { apiClient } from '@/app/apiClient';
 import { authApi } from '@/modules/auth/api/authApi';
 import { eventsApi } from '@/modules/events/api/eventsApi';
 import { registrationsApi } from '@/modules/registrations/api/registrationsApi';
-import { formatDateTime, formatEventDate } from '@/shared/lib/dateTime';
+import { formatDateTime } from '@/shared/lib/dateTime';
 import { ApiError } from '@/shared/types/api';
+import { RosterEventSelect } from './components/RosterEventSelect';
 import { attendeesApi } from './attendeesApi';
 import type { AttendeeItem, AttendeeStatusFilter } from './attendees.types';
 
@@ -148,13 +148,22 @@ export function StaffAttendeesPage() {
   const { data: staff } = useQuery({
     queryKey: ['staff-me'],
     queryFn: authApi.me,
+    staleTime: 60_000,
   });
 
   const isOrganizer = staff?.role === 'ORGANIZER';
 
-  const { data: events, isLoading: loadingEvents } = useQuery({
-    queryKey: ['staff-events'],
-    queryFn: eventsApi.listStaffAll,
+ const { data: events, isLoading: loadingEvents } = useQuery({
+    queryKey: ['staff-event-options'],
+    queryFn: async () => {
+      try {
+        return await eventsApi.listStaffOptions();
+      } catch {
+        const res = await eventsApi.listStaffAll();
+        return Array.isArray(res) ? res : [];
+      }
+    },
+    staleTime: 60_000,
   });
 
   // Sync route param or fallback to persisted/first event
@@ -177,14 +186,7 @@ export function StaffAttendeesPage() {
     }
 
     if (selectedEventId) {
-      navigate(`/staff/events/${selectedEventId}/attendees`, { replace: true });
-      return;
-    }
-
-    if (events && events.length > 0) {
-      const firstId = events[0].id;
-      setSelectedEventId(firstId);
-      navigate(`/staff/events/${firstId}/attendees`, { replace: true });
+      navigate(`/staff/events/${selectedEventId}/attendees`, { replace: true }); return; }  if (events && events.length > 0) { const firstId = events[0].id; setSelectedEventId(firstId); navigate(`/staff/events/${firstId}/attendees`, { replace: true });
     }
   }, [routeEventId, events, selectedEventId, navigate]);
 
@@ -226,86 +228,7 @@ export function StaffAttendeesPage() {
 
   const promoteMutation = useMutation({
     mutationFn: (registrationId: string) =>
-      apiClient.post(`/api/staff/registrations/${registrationId}/promote`),
-    onSuccess: () => {
-      setActionError(null);
-      queryClient.invalidateQueries({ queryKey: ['event-attendees', selectedEventId] });
-      queryClient.invalidateQueries({ queryKey: ['staff-events'] });
-      queryClient.invalidateQueries({ queryKey: ['staff-dashboard'] });
-      queryClient.invalidateQueries({ queryKey: ['staff-audit-logs'] });
-      queryClient.invalidateQueries({ queryKey: ['public-events'] });
-    },
-    onError: (err) => {
-      if (err instanceof ApiError) {
-        setActionError(err.message);
-      } else {
-        setActionError('Unable to promote waitlisted attendee.');
-      }
-    },
-  });
-
-  const cancelMutation = useMutation({
-    mutationFn: (registrationId: string) => registrationsApi.cancelByStaff(registrationId),
-    onSuccess: () => {
-      setAttendeeToCancel(null);
-      setActionError(null);
-      queryClient.invalidateQueries({ queryKey: ['event-attendees', selectedEventId] });
-      queryClient.invalidateQueries({ queryKey: ['staff-events'] });
-      queryClient.invalidateQueries({ queryKey: ['staff-dashboard'] });
-      queryClient.invalidateQueries({ queryKey: ['staff-audit-logs'] });
-      queryClient.invalidateQueries({ queryKey: ['public-events'] });
-    },
-    onError: (err) => {
-      if (err instanceof ApiError) {
-        setActionError(err.message);
-      } else {
-        setActionError('Unable to cancel registration.');
-      }
-    },
-  });
-
-  const undoCheckInMutation = useMutation({
-    mutationFn: (registrationId: string) => attendeesApi.undoCheckIn(registrationId),
-    onSuccess: () => {
-      setAttendeeToUndo(null);
-      setActionError(null);
-      queryClient.invalidateQueries({ queryKey: ['event-attendees', selectedEventId] });
-      queryClient.invalidateQueries({ queryKey: ['staff-events'] });
-      queryClient.invalidateQueries({ queryKey: ['staff-dashboard'] });
-      queryClient.invalidateQueries({ queryKey: ['staff-audit-logs'] });
-    },
-    onError: (err) => {
-      if (err instanceof ApiError) {
-        setActionError(err.message);
-      } else {
-        setActionError('Unable to undo check-in right now.');
-      }
-    },
-  });
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (attendeeToCancel && !cancelMutation.isPending) {
-        setAttendeeToCancel(null);
-      }
-      if (attendeeToUndo && !undoCheckInMutation.isPending) {
-        setAttendeeToUndo(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [attendeeToCancel, attendeeToUndo, cancelMutation.isPending, undoCheckInMutation.isPending]);
-
-  const handleEventChange = (nextId: string) => {
-    setSelectedEventId(nextId);
-    setSearchQuery('');
-    setStatusFilter('ALL');
-    setCurrentPage(1);
-    setAttendeeToCancel(null);
-    setAttendeeToUndo(null);
-    setActionError(null);
-    navigate(`/staff/events/${nextId}/attendees`, { replace: true });
+      apiClient.post(`/api/staff/registrations/${registrationId}/promote`), onSuccess: () => { setActionError(null); queryClient.invalidateQueries({ queryKey: ['event-attendees', selectedEventId] }); queryClient.invalidateQueries({ queryKey: ['staff-events'] }); queryClient.invalidateQueries({ queryKey: ['staff-dashboard'] }); queryClient.invalidateQueries({ queryKey: ['staff-audit-logs'] }); queryClient.invalidateQueries({ queryKey: ['public-events'] }); }, onError: (err) => { if (err instanceof ApiError) { setActionError(err.message); } else { setActionError('Unable to promote waitlisted attendee.'); } }, });  const cancelMutation = useMutation({ mutationFn: (registrationId: string) => registrationsApi.cancelByStaff(registrationId), onSuccess: () => { setAttendeeToCancel(null); setActionError(null); queryClient.invalidateQueries({ queryKey: ['event-attendees', selectedEventId] }); queryClient.invalidateQueries({ queryKey: ['staff-events'] }); queryClient.invalidateQueries({ queryKey: ['staff-dashboard'] }); queryClient.invalidateQueries({ queryKey: ['staff-audit-logs'] }); queryClient.invalidateQueries({ queryKey: ['public-events'] }); }, onError: (err) => { if (err instanceof ApiError) { setActionError(err.message); } else { setActionError('Unable to cancel registration.'); } }, });  const undoCheckInMutation = useMutation({ mutationFn: (registrationId: string) => attendeesApi.undoCheckIn(registrationId), onSuccess: () => { setAttendeeToUndo(null); setActionError(null); queryClient.invalidateQueries({ queryKey: ['event-attendees', selectedEventId] }); queryClient.invalidateQueries({ queryKey: ['staff-events'] }); queryClient.invalidateQueries({ queryKey: ['staff-dashboard'] }); queryClient.invalidateQueries({ queryKey: ['staff-audit-logs'] }); }, onError: (err) => { if (err instanceof ApiError) { setActionError(err.message); } else { setActionError('Unable to undo check-in right now.'); } }, });  useEffect(() => { const handleKeyDown = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; if (attendeeToCancel && !cancelMutation.isPending) { setAttendeeToCancel(null); } if (attendeeToUndo && !undoCheckInMutation.isPending) { setAttendeeToUndo(null); } }; window.addEventListener('keydown', handleKeyDown); return () => window.removeEventListener('keydown', handleKeyDown); }, [attendeeToCancel, attendeeToUndo, cancelMutation.isPending, undoCheckInMutation.isPending]);  const handleEventChange = (nextId: string) => { setSelectedEventId(nextId); setSearchQuery(''); setStatusFilter('ALL'); setCurrentPage(1); setAttendeeToCancel(null); setAttendeeToUndo(null); setActionError(null); navigate(`/staff/events/${nextId}/attendees`, { replace: true });
   };
 
   const handleExportCsv = async () => {
@@ -373,28 +296,19 @@ export function StaffAttendeesPage() {
           </button>
         </div>
 
-        {/* Event Selector & Search Bar */}
+        {/* Searchable Date-Organized Event Selector & Roster Search Bar */}
         <div className="grid gap-3.5 border-t border-slate-100 pt-4 sm:grid-cols-2">
           <div>
             <label htmlFor="attendeeEventSelect" className="block text-xs font-bold uppercase tracking-wider text-slate-400">
               Active Event
             </label>
-            <div className="relative mt-1.5">
-              <Calendar className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0088EE]" />
-              <select
-                id="attendeeEventSelect"
-                value={selectedEventId}
-                disabled={loadingEvents}
-                onChange={(e) => handleEventChange(e.target.value)}
-                className="min-h-[44px] w-full cursor-pointer rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3.5 text-sm font-semibold text-[#16243D] transition focus:border-[#0088EE] focus:bg-white focus:outline-none focus:ring-3 focus:ring-[#0088EE]/15"
-              >
-                {(events ?? []).map((ev) => (
-                  <option key={ev.id} value={ev.id}>
-                    {ev.title} ({formatEventDate(ev.startsAt)})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <RosterEventSelect
+              id="attendeeEventSelect"
+              events={events ?? []}
+              selectedEventId={selectedEventId}
+              disabled={loadingEvents && !events}
+              onSelect={handleEventChange}
+            />
           </div>
 
           <div>
@@ -594,14 +508,7 @@ export function StaffAttendeesPage() {
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             <span>
                               Checked in
-                              {row.checkedInAt ? ` · ${formatDateTime(row.checkedInAt)}` : ''}
-                            </span>
-                          </span>
-                        ) : row.status === 'WAITLISTED' ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-                            <Hourglass className="h-3.5 w-3.5" />
-                            <span>
-                              Waitlisted{row.waitlistPosition ? ` · #${row.waitlistPosition}` : ''}
+                              {row.checkedInAt ? ` · ${formatDateTime(row.checkedInAt)}` : ''} </span> </span> ) : row.status === 'WAITLISTED' ? ( <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800"> <Hourglass className="h-3.5 w-3.5" /> <span> Waitlisted{row.waitlistPosition ? ` · #${row.waitlistPosition}` : ''}
                             </span>
                           </span>
                         ) : row.status === 'CANCELLED' ? (

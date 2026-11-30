@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
-  Calendar,
   CheckCircle2,
   Loader2,
   QrCode,
@@ -10,16 +9,45 @@ import {
   XCircle,
 } from 'lucide-react';
 import { eventsApi } from '@/modules/events/api/eventsApi';
-import { LiveCheckInCounter } from '@/modules/checkin/components/LiveCheckInCounter';
+import {
+  LiveCheckInCounter,
+  LiveCheckInCounterSkeleton,
+} from '@/modules/checkin/components/LiveCheckInCounter';
 import { QrCameraScanner } from '@/modules/checkin/components/QrCameraScanner';
 import {
   ScanFeedbackToast,
   type ScanToastItem,
 } from '@/modules/checkin/components/ScanFeedbackToast';
+import {
+  SearchableEventSelect,
+  type SelectableEvent,
+} from '@/modules/checkin/components/SearchableEventSelect';
 import { formatDateTime, formatEventDate } from '@/shared/lib/dateTime';
 import { ApiError } from '@/shared/types/api';
 import { checkinApi } from './checkinApi';
 import type { ScanTicketResponse } from './checkin.types';
+
+const LAST_CHECKIN_EVENT_KEY = 'qrtesy.staff.checkin.selectedEventId';
+
+function readSavedEventId(): string {
+  try {
+    return window.localStorage.getItem(LAST_CHECKIN_EVENT_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeSavedEventId(eventId: string): void {
+  try {
+    if (eventId) {
+      window.localStorage.setItem(LAST_CHECKIN_EVENT_KEY, eventId);
+    } else {
+      window.localStorage.removeItem(LAST_CHECKIN_EVENT_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function normalizeTicketInput(raw: string): string {
   if (/^qrt1\./i.test(raw)) {
@@ -37,7 +65,7 @@ export function DoorCheckInPage() {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const [selectedEventId, setSelectedEventId] = useState<string>('');
+  const [selectedEventId, setSelectedEventId] = useState<string>(() => readSavedEventId());
   const [ticketCode, setTicketCode] = useState<string>('');
   const [scanResult, setScanResult] = useState<ScanTicketResponse | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -48,23 +76,52 @@ export function DoorCheckInPage() {
   const { data: events, isLoading: loadingEvents } = useQuery({
     queryKey: ['public-events'],
     queryFn: eventsApi.listPublic,
+    staleTime: 60_000,
   });
 
   const activeEvents = useMemo(() => {
     const now = Date.now();
-    return (events ?? []).filter((ev) => new Date(ev.endsAt).getTime() >= now);
+    return (events ?? [])
+      .filter((ev) => new Date(ev.endsAt).getTime() >= now)
+      .sort((a, b) => {
+        const timeDiff = new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime();
+        return timeDiff !== 0 ? timeDiff : a.title.localeCompare(b.title);
+      });
   }, [events]);
 
+  const todayEvents = useMemo(() => {
+    const todayLabel = formatEventDate(new Date().toISOString());
+    return activeEvents.filter((ev) => formatEventDate(ev.startsAt) === todayLabel);
+  }, [activeEvents]);
+
+  const resolvedSelectedEvent = useMemo(
+    () => activeEvents.find((ev) => ev.id === selectedEventId) ?? null,
+    [activeEvents, selectedEventId],
+  );
+
   useEffect(() => {
+    if (loadingEvents) return;
+
     if (activeEvents.length === 0) {
       setSelectedEventId('');
+      writeSavedEventId('');
       return;
     }
-    const stillValid = activeEvents.some((ev) => ev.id === selectedEventId);
-    if (!selectedEventId || !stillValid) {
-      setSelectedEventId(activeEvents[0].id);
+
+    if (!resolvedSelectedEvent) {
+      const fallbackId = activeEvents[0].id;
+      setSelectedEventId(fallbackId);
+      writeSavedEventId(fallbackId);
     }
-  }, [activeEvents, selectedEventId]);
+  }, [loadingEvents, activeEvents, resolvedSelectedEvent]);
+
+  const handleSelectEvent = (event: SelectableEvent) => {
+    setSelectedEventId(event.id);
+    writeSavedEventId(event.id);
+    setScanResult(null);
+    setRequestError(null);
+    setActiveToast(null);
+  };
 
   const scanMutation = useMutation({
     mutationFn: (codeToScan: string) => checkinApi.scanTicket(selectedEventId, codeToScan),
@@ -78,7 +135,7 @@ export function DoorCheckInPage() {
         queryClient.invalidateQueries({ queryKey: ['staff-events'] });
         queryClient.invalidateQueries({ queryKey: ['staff-dashboard'] });
       }
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
     },
     onError: (err) => {
       setScanResult(null);
@@ -86,7 +143,7 @@ export function DoorCheckInPage() {
         err instanceof ApiError ? err.message : 'Unable to verify ticket right now.';
       setRequestError(message);
       setActiveToast({ id: Date.now(), kind: 'error', message });
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
     },
   });
 
@@ -107,7 +164,12 @@ export function DoorCheckInPage() {
     <div className="mx-auto max-w-2xl space-y-5">
       <ScanFeedbackToast toast={activeToast} onDismiss={dismissToast} />
 
-      {selectedEventId && <LiveCheckInCounter eventId={selectedEventId} />}
+      {/* Always-present Live Check-in Counter Slot */}
+      {loadingEvents || !selectedEventId ? (
+        <LiveCheckInCounterSkeleton />
+      ) : (
+        <LiveCheckInCounter eventId={selectedEventId} />
+      )}
 
       {/* Main Scanner & Manual Entry Card */}
       <section className="ct-card p-5 sm:p-7">
@@ -126,39 +188,18 @@ export function DoorCheckInPage() {
         </div>
 
         <div className="mt-5 space-y-5">
-          {/* Step 1: Active Event Selector */}
+          {/* Step 1: Searchable Date-Organized Active Event Selector */}
           <div>
-            <label htmlFor="checkinEvent" className="block text-sm font-semibold text-[#16243D]">
+            <label htmlFor="checkinEvent" className="mb-1.5 block text-sm font-semibold text-[#16243D]">
               Active Event
             </label>
-            <div className="relative mt-1.5">
-              <Calendar className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0088EE]" />
-              <select
-                id="checkinEvent"
-                value={selectedEventId}
-                disabled={loadingEvents || activeEvents.length === 0}
-                onChange={(e) => {
-                  setSelectedEventId(e.target.value);
-                  setScanResult(null);
-                  setRequestError(null);
-                  setActiveToast(null);
-                  inputRef.current?.focus();
-                }}
-                className="min-h-[46px] w-full cursor-pointer rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-4 text-sm font-semibold text-[#16243D] transition focus:border-[#0088EE] focus:bg-white focus:outline-none focus:ring-3 focus:ring-[#0088EE]/15 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {activeEvents.length === 0 ? (
-                  <option value="">
-                    {loadingEvents ? 'Loading active events...' : 'No active events available'}
-                  </option>
-                ) : (
-                  activeEvents.map((ev) => (
-                    <option key={ev.id} value={ev.id}>
-                      {ev.title} ({formatEventDate(ev.startsAt)})
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
+            <SearchableEventSelect
+              events={activeEvents}
+              selectedEvent={resolvedSelectedEvent}
+              todayEvents={todayEvents}
+              disabled={loadingEvents && activeEvents.length === 0}
+              onSelect={handleSelectEvent}
+            />
           </div>
 
           {/* Step 2: Live Camera Scanner */}
@@ -179,7 +220,6 @@ export function DoorCheckInPage() {
                   ref={inputRef}
                   id="scanTicketCode"
                   type="text"
-                  autoFocus
                   autoComplete="off"
                   autoCapitalize="characters"
                   disabled={!selectedEventId || scanMutation.isPending}
@@ -212,7 +252,7 @@ export function DoorCheckInPage() {
         </div>
       </section>
 
-      {/* Persistent Last-Scan Status Card (Color + Text + Icon) */}
+      {/* Persistent Last-Scan Status Card */}
       {requestError && (
         <div
           role="alert"
