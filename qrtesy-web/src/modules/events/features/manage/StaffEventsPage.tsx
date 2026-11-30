@@ -14,6 +14,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Search,
   Users,
   X,
 } from 'lucide-react';
@@ -24,14 +25,40 @@ import type { EventStatus, StaffEventItem } from '../../types/event.types';
 import { EventFormModal } from './EventFormModal';
 
 const PAGE_SIZE = 5;
-const STAFF_EVENTS_PAGE_STORAGE_KEY = 'qrtesy.staff.events.page';
+const STAFF_EVENTS_STATE_STORAGE_KEY = 'qrtesy.staff.events.page';
 
-function readSavedPage(): number {
+interface PersistedStaffEventsState {
+  page: number;
+  search: string;
+}
+
+function readSavedState(): PersistedStaffEventsState {
   try {
-    const saved = Number(window.sessionStorage.getItem(STAFF_EVENTS_PAGE_STORAGE_KEY));
-    return Number.isInteger(saved) && saved >= 1 ? saved : 1;
+    const raw = window.sessionStorage.getItem(STAFF_EVENTS_STATE_STORAGE_KEY);
+    if (!raw) return { page: 1, search: '' };
+
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === 'number') {
+      return {
+        page: Number.isInteger(parsed) && parsed >= 1 ? parsed : 1,
+        search: '',
+      };
+    }
+    if (parsed && typeof parsed === 'object') {
+      const candidate = parsed as Partial<PersistedStaffEventsState>;
+      return {
+        page:
+          typeof candidate.page === 'number' &&
+          Number.isInteger(candidate.page) &&
+          candidate.page >= 1
+            ? candidate.page
+            : 1,
+        search: typeof candidate.search === 'string' ? candidate.search : '',
+      };
+    }
+    return { page: 1, search: '' };
   } catch {
-    return 1;
+    return { page: 1, search: '' };
   }
 }
 
@@ -92,23 +119,36 @@ function EventsListSkeleton() {
 
 export function StaffEventsPage() {
   const queryClient = useQueryClient();
-  const [currentPage, setCurrentPage] = useState<number>(readSavedPage);
+  const [initialState] = useState<PersistedStaffEventsState>(readSavedState);
+  const [currentPage, setCurrentPage] = useState<number>(initialState.page);
+  const [searchInput, setSearchInput] = useState<string>(initialState.search);
+  const [debouncedSearch, setDebouncedSearch] = useState<string>(initialState.search.trim());
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<StaffEventItem | null>(null);
   const [eventToClose, setEventToClose] = useState<StaffEventItem | null>(null);
   const [closeError, setCloseError] = useState<string | null>(null);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
     try {
-      window.sessionStorage.setItem(STAFF_EVENTS_PAGE_STORAGE_KEY, String(currentPage));
+      window.sessionStorage.setItem(
+        STAFF_EVENTS_STATE_STORAGE_KEY,
+        JSON.stringify({ page: currentPage, search: searchInput }),
+      );
     } catch {
       // Ignore storage errors in restricted browser contexts
     }
-  }, [currentPage]);
+  }, [currentPage, searchInput]);
 
   const { data, isLoading, isFetching, isError } = useQuery({
-    queryKey: ['staff-events', 'paginated', currentPage],
-    queryFn: () => eventsApi.listStaffPaginated(currentPage - 1, PAGE_SIZE),
+    queryKey: ['staff-events', 'paginated', currentPage, debouncedSearch],
+    queryFn: () => eventsApi.listStaffPaginated(currentPage - 1, PAGE_SIZE, debouncedSearch),
     placeholderData: keepPreviousData,
   });
 
@@ -124,6 +164,7 @@ export function StaffEventsPage() {
       setCloseError(null);
       setEventToClose(null);
       queryClient.invalidateQueries({ queryKey: ['staff-events'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-event-options'] });
       queryClient.invalidateQueries({ queryKey: ['staff-dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['staff-audit-logs'] });
       queryClient.invalidateQueries({ queryKey: ['public-events'] });
@@ -150,6 +191,14 @@ export function StaffEventsPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [eventToClose, closeMutation.isPending]);
 
+  const handleSearchChange = (value: string) => {
+    setSearchInput(value);
+    if (value.trim() === '') {
+      setDebouncedSearch('');
+    }
+    setCurrentPage(1);
+  };
+
   const openCreateModal = () => {
     setEditingEvent(null);
     setModalOpen(true);
@@ -165,33 +214,64 @@ export function StaffEventsPage() {
   const totalPages = Math.max(1, data?.totalPages ?? 1);
   const startItem = totalItems === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
   const endItem = Math.min(currentPage * PAGE_SIZE, totalItems);
+  const hasActiveSearch = debouncedSearch.length > 0;
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <section className="ct-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div className="flex items-start gap-3.5">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EBF6FF] text-[#0088EE]">
-            <CalendarCog className="h-6 w-6" />
-          </span>
-          <div>
-            <h1 className="text-xl font-extrabold tracking-tight text-[#16243D] sm:text-2xl">
-              Manage Events
-            </h1>
-            <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-sm">
-              Create new events, publish drafts, adjust capacities, or close registration.
-            </p>
+      {/* Page Header & Search */}
+      <section className="ct-card space-y-4 p-5 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3.5">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EBF6FF] text-[#0088EE]">
+              <CalendarCog className="h-6 w-6" />
+            </span>
+            <div>
+              <h1 className="text-xl font-extrabold tracking-tight text-[#16243D] sm:text-2xl">
+                Manage Events
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-sm">
+                Create new events, publish drafts, adjust capacities, or close registration.
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0088EE] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#0070C9] active:bg-[#005BA6]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>New Event</span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0088EE] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#0070C9] active:bg-[#005BA6]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>New Event</span>
-        </button>
+        {/* Search Input */}
+        <div className="border-t border-slate-100 pt-4">
+          <label htmlFor="staff-events-search" className="sr-only">
+            Search events by title or venue
+          </label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              id="staff-events-search"
+              type="search"
+              value={searchInput}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              placeholder="Search events by title or venue..."
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-10 text-sm text-[#16243D] placeholder:text-slate-400 transition focus:border-[#0088EE] focus:bg-white focus:outline-none focus:ring-3 focus:ring-[#0088EE]/15"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => handleSearchChange('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
       </section>
 
       {isError && (
@@ -207,23 +287,45 @@ export function StaffEventsPage() {
       {isLoading ? (
         <EventsListSkeleton />
       ) : events.length === 0 ? (
-        <div className="ct-card p-10 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EBF6FF] text-[#0088EE]">
-            <Calendar className="h-6 w-6" />
+        hasActiveSearch ? (
+          <div className="ct-card p-10 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EBF6FF] text-[#0088EE]">
+              <Search className="h-6 w-6" />
+            </div>
+            <h2 className="mt-3 text-base font-extrabold text-[#16243D]">
+              No matching events found
+            </h2>
+            <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500 sm:text-sm">
+              No events matched <span className="font-semibold text-[#16243D]">“{debouncedSearch}”</span>.
+              Try searching a different title or venue.
+            </p>
+            <button
+              type="button"
+              onClick={() => handleSearchChange('')}
+              className="mt-5 inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#BAE0FF] bg-[#EBF6FF] px-4 py-2 text-sm font-bold text-[#0088EE] transition hover:bg-[#DCEEFF]"
+            >
+              Clear Search
+            </button>
           </div>
-          <h2 className="mt-3 text-base font-extrabold text-[#16243D]">No events created yet</h2>
-          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500 sm:text-sm">
-            Create your first event to start accepting attendee registrations and generating QR passes.
-          </p>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="mt-5 inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-[#0088EE] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#0070C9]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Create First Event</span>
-          </button>
-        </div>
+        ) : (
+          <div className="ct-card p-10 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EBF6FF] text-[#0088EE]">
+              <Calendar className="h-6 w-6" />
+            </div>
+            <h2 className="mt-3 text-base font-extrabold text-[#16243D]">No events created yet</h2>
+            <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500 sm:text-sm">
+              Create your first event to start accepting attendee registrations and generating QR passes.
+            </p>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="mt-5 inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-[#0088EE] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#0070C9]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Create First Event</span>
+            </button>
+          </div>
+        )
       ) : (
         <>
           <div className={`space-y-4 transition-opacity ${isFetching ? 'opacity-65' : 'opacity-100'}`}>

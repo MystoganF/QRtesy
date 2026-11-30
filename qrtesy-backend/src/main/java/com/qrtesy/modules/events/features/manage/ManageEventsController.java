@@ -43,8 +43,9 @@ public class ManageEventsController {
     @GetMapping("/paginated")
     public StaffEventsPageResponse listPaginatedEvents(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "5") int size
+            @RequestParam(defaultValue = "5") int size,
+            @RequestParam(required = false) String search
     ) {
-        return handler.listPaginated(page, size);
+        return handler.listPaginated(page, size, search);
     }
 }

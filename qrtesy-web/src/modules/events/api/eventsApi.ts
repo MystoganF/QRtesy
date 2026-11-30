@@ -64,10 +64,17 @@ export const eventsApi = {
 
   listStaffAll: () => apiClient.get<StaffEventItem[]>('/api/staff/events'),
   listStaffOptions: () => apiClient.get<EventPickerOption[]>('/api/staff/events/options'),
-  listStaffPaginated: (page = 0, size = 5) =>
-    apiClient.get<StaffEventsPageResponse>(
-      `/api/staff/events/paginated?page=${encodeURIComponent(page)}&size=${encodeURIComponent(size)}`,
-    ),
+  listStaffPaginated: (page = 0, size = 5, search?: string) => {
+    const query = new URLSearchParams();
+    query.set('page', String(page));
+    query.set('size', String(size));
+    if (search && search.trim().length > 0) {
+      query.set('search', search.trim());
+    }
+    return apiClient.get<StaffEventsPageResponse>(
+      `/api/staff/events/paginated?${query.toString()}`,
+    );
+  },
   createEvent: (payload: SaveEventPayload) =>
     apiClient.post<StaffEventItem>('/api/staff/events', payload),
   updateEvent: (eventId: string, payload: SaveEventPayload) =>

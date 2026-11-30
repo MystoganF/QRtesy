@@ -10,6 +10,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const { body, headers, ...rest } = options;
 
   const response = await fetch(`${BASE_URL}${path}`, {
+    cache: 'no-store',
     ...rest,
     credentials: 'include',
     headers: {

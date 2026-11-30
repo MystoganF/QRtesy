@@ -283,11 +283,18 @@ public class ManageEventsHandler {
 
     @Transactional(readOnly = true)
     public StaffEventsPageResponse listPaginated(int page, int size) {
+        return listPaginated(page, size, null);
+    }
+
+    @Transactional(readOnly = true)
+    public StaffEventsPageResponse listPaginated(int page, int size, String search) {
         int safePage = Math.max(0, page);
         int safeSize = Math.max(1, Math.min(size, 50));
+        PageRequest pageRequest = PageRequest.of(safePage, safeSize);
 
-        Page<EventAvailabilityProjection> resultPage =
-                eventRepository.findPageWithAvailability(PageRequest.of(safePage, safeSize));
+        Page<EventAvailabilityProjection> resultPage = (search == null || search.isBlank())
+                ? eventRepository.findPageWithAvailability(pageRequest)
+                : eventRepository.searchPageWithAvailability(toLikePattern(search), pageRequest);
 
         List<EventAvailabilityProjection> content = resultPage.getContent();
         Map<UUID, Long> waitlistCountsByEventId = loadWaitlistCounts(content);
@@ -306,4 +313,14 @@ public class ManageEventsHandler {
                 resultPage.hasPrevious()
         );
     }
+
+    private String toLikePattern(String rawSearch) {
+        String escaped = rawSearch.trim()
+                .toLowerCase(java.util.Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
+    }
+
 }
