@@ -224,11 +224,12 @@ public class ManageEventsHandler {
                 .toList();
 
         return registrationRepository
-                .countByEventIdsAndStatus(eventIds, RegistrationStatus.WAITLISTED.name())
+                .countByEventIdsAndStatus(eventIds, RegistrationStatus.WAITLISTED)
                 .stream()
                 .collect(Collectors.toMap(
                         RegistrationRepository.EventStatusCountProjection::getEventId,
-                        RegistrationRepository.EventStatusCountProjection::getTotalCount
+                        RegistrationRepository.EventStatusCountProjection::getTotalCount,
+                        Long::sum
                 ));
     }
 

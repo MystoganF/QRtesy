@@ -173,17 +173,16 @@ public interface RegistrationRepository extends JpaRepository<RegistrationEntity
         long getTotalCount();
     }
 
-    @Query(value = """
-        SELECT
-            r.event_id AS eventId,
-            COUNT(*)   AS totalCount
-        FROM registrations r
-        WHERE r.event_id IN (:eventIds)
+    @Query("""
+        SELECT r.eventId AS eventId,
+               COUNT(r)  AS totalCount
+        FROM RegistrationEntity r
+        WHERE r.eventId IN :eventIds
           AND r.status = :status
-        GROUP BY r.event_id
-        """, nativeQuery = true)
+        GROUP BY r.eventId
+        """)
     List<EventStatusCountProjection> countByEventIdsAndStatus(
             @Param("eventIds") Collection<UUID> eventIds,
-            @Param("status") String status
+            @Param("status") RegistrationStatus status
     );
 }
