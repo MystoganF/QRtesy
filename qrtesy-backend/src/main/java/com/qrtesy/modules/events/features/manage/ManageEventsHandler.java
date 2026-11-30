@@ -13,8 +13,13 @@ import com.qrtesy.shared.exception.DomainException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,8 +49,11 @@ public class ManageEventsHandler {
 
     @Transactional(readOnly = true)
     public List<StaffEventResponse> listAll() {
-        return eventRepository.findAllWithAvailability().stream()
-                .map(this::toResponse)
+        List<EventAvailabilityProjection> projections = eventRepository.findAllWithAvailability();
+        Map<UUID, Long> waitlistCountsByEventId = loadWaitlistCounts(projections);
+
+        return projections.stream()
+                .map(p -> toResponse(p, waitlistCountsByEventId.getOrDefault(p.getId(), 0L)))
                 .toList();
     }
 
@@ -206,13 +214,29 @@ public class ManageEventsHandler {
         }
     }
 
-    private StaffEventResponse toResponse(EventAvailabilityProjection p) {
+    private Map<UUID, Long> loadWaitlistCounts(List<EventAvailabilityProjection> projections) {
+        if (projections.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        List<UUID> eventIds = projections.stream()
+                .map(EventAvailabilityProjection::getId)
+                .toList();
+
+        return registrationRepository
+                .countByEventIdsAndStatus(eventIds, RegistrationStatus.WAITLISTED)
+                .stream()
+                .collect(Collectors.toMap(
+                        RegistrationRepository.EventStatusCountProjection::getEventId,
+                        RegistrationRepository.EventStatusCountProjection::getTotalCount,
+                        Long::sum
+                ));
+    }
+
+    private StaffEventResponse toResponse(EventAvailabilityProjection p, long waitlistCount) {
         ZonedDateTime startManila = p.getStartsAt().atZone(manilaZoneId);
         ZonedDateTime endManila = p.getEndsAt().atZone(manilaZoneId);
         long remaining = Math.max(0L, p.getCapacity() - p.getOccupiedCount());
-        long waitlistCount = registrationRepository.countByEventIdAndStatus(
-                p.getId(), RegistrationStatus.WAITLISTED
-        );
 
         return new StaffEventResponse(
                 p.getId(),
@@ -254,6 +278,32 @@ public class ManageEventsHandler {
                 remaining,
                 waitlistCount,
                 e.getStatus().name()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public StaffEventsPageResponse listPaginated(int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, 50));
+
+        Page<EventAvailabilityProjection> resultPage =
+                eventRepository.findPageWithAvailability(PageRequest.of(safePage, safeSize));
+
+        List<EventAvailabilityProjection> content = resultPage.getContent();
+        Map<UUID, Long> waitlistCountsByEventId = loadWaitlistCounts(content);
+
+        List<StaffEventResponse> events = content.stream()
+                .map(p -> toResponse(p, waitlistCountsByEventId.getOrDefault(p.getId(), 0L)))
+                .toList();
+
+        return new StaffEventsPageResponse(
+                events,
+                resultPage.getNumber(),
+                resultPage.getSize(),
+                resultPage.getTotalElements(),
+                resultPage.getTotalPages(),
+                resultPage.hasNext(),
+                resultPage.hasPrevious()
         );
     }
 }

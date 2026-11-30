@@ -2,6 +2,7 @@ package com.qrtesy.modules.registrations.domain;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -149,5 +150,39 @@ public interface RegistrationRepository extends JpaRepository<RegistrationEntity
             @Param("status") RegistrationStatus status,
             @Param("searchPattern") String searchPattern,
             Pageable pageable
+    );
+
+    interface EventRegistrationCountProjection {
+        UUID getEventId();
+        long getOccupiedCount();
+        long getWaitlistCount();
+    }
+
+    @Query(value = """
+        SELECT
+            r.event_id AS eventId,
+            COUNT(*) FILTER (WHERE r.status IN ('CONFIRMED', 'CHECKED_IN')) AS occupiedCount,
+            COUNT(*) FILTER (WHERE r.status = 'WAITLISTED')                 AS waitlistCount
+        FROM registrations r
+        GROUP BY r.event_id
+        """, nativeQuery = true)
+    List<EventRegistrationCountProjection> summarizeCountsByEvent();
+
+    interface EventStatusCountProjection {
+        UUID getEventId();
+        long getTotalCount();
+    }
+
+    @Query("""
+        SELECT r.eventId AS eventId,
+               COUNT(r)  AS totalCount
+        FROM RegistrationEntity r
+        WHERE r.eventId IN :eventIds
+          AND r.status = :status
+        GROUP BY r.eventId
+        """)
+    List<EventStatusCountProjection> countByEventIdsAndStatus(
+            @Param("eventIds") Collection<UUID> eventIds,
+            @Param("status") RegistrationStatus status
     );
 }

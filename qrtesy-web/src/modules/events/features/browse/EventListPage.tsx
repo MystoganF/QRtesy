@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowRight,
@@ -16,63 +16,62 @@ import {
 import { Link } from 'react-router-dom';
 import { PaginationControls } from '@/shared/components/PaginationControls';
 import { formatEventDate, formatTimeRange } from '@/shared/lib/dateTime';
-import { eventsApi } from '../../api/eventsApi';
-
-type AvailabilityFilter = 'ALL' | 'OPEN' | 'WAITLIST';
+import { eventsApi, type PublicAvailabilityFilter } from '../../api/eventsApi';
 
 const PAGE_SIZE = 6;
 
 export function EventListPage() {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [availabilityFilter, setAvailabilityFilter] = useState<AvailabilityFilter>('ALL');
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [availabilityFilter, setAvailabilityFilter] = useState<PublicAvailabilityFilter>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
   const {
-    data: events,
+    data,
     isLoading,
     isError,
     refetch,
     isFetching,
   } = useQuery({
-    queryKey: ['public-events'],
-    queryFn: eventsApi.listPublic,
+    queryKey: [
+      'public-events',
+      'paginated',
+      currentPage,
+      debouncedSearch,
+      availabilityFilter,
+    ],
+    queryFn: () =>
+      eventsApi.listPublicPaginated({
+        page: currentPage - 1,
+        size: PAGE_SIZE,
+        search: debouncedSearch,
+        availability: availabilityFilter,
+      }),
+    placeholderData: keepPreviousData,
   });
 
-  const now = Date.now();
-
-  const upcomingEvents = useMemo(() => {
-    return (events ?? []).filter((ev) => new Date(ev.endsAt).getTime() >= now);
-  }, [events, now]);
-
-  const filteredEvents = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return upcomingEvents.filter((event) => {
-      if (availabilityFilter === 'OPEN' && event.full) return false;
-      if (availabilityFilter === 'WAITLIST' && !event.full) return false;
-      if (!query) return true;
-      return (
-        event.title.toLowerCase().includes(query) ||
-        event.venue.toLowerCase().includes(query)
-      );
-    });
-  }, [upcomingEvents, searchQuery, availabilityFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredEvents.length / PAGE_SIZE));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedEvents = filteredEvents.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE,
-  );
-
-  const openCount = upcomingEvents.filter((e) => !e.full).length;
-  const waitlistCount = upcomingEvents.filter((e) => e.full).length;
+  useEffect(() => {
+    if (data && data.totalPages > 0 && currentPage > data.totalPages) {
+      setCurrentPage(data.totalPages);
+    }
+  }, [data, currentPage]);
 
   const handleSearchChange = (value: string) => {
-    setSearchQuery(value);
+    setSearchInput(value);
+    if (value.trim() === '') {
+      setDebouncedSearch('');
+    }
     setCurrentPage(1);
   };
 
-  const handleFilterChange = (filter: AvailabilityFilter) => {
+  const handleFilterChange = (filter: PublicAvailabilityFilter) => {
     setAvailabilityFilter(filter);
     setCurrentPage(1);
   };
@@ -83,7 +82,8 @@ export function EventListPage() {
   };
 
   const resetFilters = () => {
-    setSearchQuery('');
+    setSearchInput('');
+    setDebouncedSearch('');
     setAvailabilityFilter('ALL');
     setCurrentPage(1);
   };
@@ -97,7 +97,7 @@ export function EventListPage() {
           <div className="mt-2 h-4 w-96 max-w-full animate-pulse rounded-lg bg-slate-100" />
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
-          {[1, 2, 3, 4].map((i) => (
+          {Array.from({ length: PAGE_SIZE }).map((_, i) => (
             <div key={i} className="ct-card h-64 animate-pulse p-6">
               <div className="flex items-center justify-between">
                 <div className="h-11 w-11 rounded-xl bg-[#EBF6FF]" />
@@ -116,7 +116,7 @@ export function EventListPage() {
     );
   }
 
-  if (isError) {
+  if (isError || !data) {
     return (
       <div className="ct-card border-rose-200 bg-rose-50/70 p-6">
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
@@ -135,7 +135,7 @@ export function EventListPage() {
             type="button"
             onClick={() => refetch()}
             disabled={isFetching}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0088EE] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[#0070C9] disabled:opacity-60"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl bg-[#0088EE] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[#0070C9] disabled:opacity-60"
           >
             <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
             <span>Retry</span>
@@ -144,6 +144,13 @@ export function EventListPage() {
       </div>
     );
   }
+
+  const events = data.events;
+  const totalItems = data.totalItems;
+  const totalPages = Math.max(1, data.totalPages);
+  const allUpcomingCount = data.allUpcomingCount;
+  const openCount = data.openCount;
+  const waitlistCount = data.waitlistCount;
 
   return (
     <div className="space-y-6">
@@ -175,17 +182,17 @@ export function EventListPage() {
               <input
                 id="event-search"
                 type="search"
-                value={searchQuery}
+                value={searchInput}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="Search event or venue..."
                 className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-9 text-sm text-[#16243D] placeholder:text-slate-400 transition focus:border-[#0088EE] focus:bg-white focus:outline-none focus:ring-3 focus:ring-[#0088EE]/15"
               />
-              {searchQuery && (
+              {searchInput && (
                 <button
                   type="button"
                   onClick={() => handleSearchChange('')}
                   aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                  className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -195,12 +202,12 @@ export function EventListPage() {
         </div>
 
         {/* Filter Pills */}
-        {upcomingEvents.length > 0 && (
+        {allUpcomingCount > 0 && (
           <div className="relative mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
             <button
               type="button"
               onClick={() => handleFilterChange('ALL')}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                 availabilityFilter === 'ALL'
                   ? 'bg-[#0088EE] text-white shadow-xs'
                   : 'border border-slate-200 bg-white text-slate-600 hover:border-[#BAE0FF] hover:text-[#16243D]'
@@ -214,14 +221,14 @@ export function EventListPage() {
                     : 'bg-slate-100 text-slate-600'
                 }`}
               >
-                {upcomingEvents.length}
+                {allUpcomingCount}
               </span>
             </button>
 
             <button
               type="button"
               onClick={() => handleFilterChange('OPEN')}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                 availabilityFilter === 'OPEN'
                   ? 'bg-[#0088EE] text-white shadow-xs'
                   : 'border border-slate-200 bg-white text-slate-600 hover:border-[#BAE0FF] hover:text-[#16243D]'
@@ -243,7 +250,7 @@ export function EventListPage() {
             <button
               type="button"
               onClick={() => handleFilterChange('WAITLIST')}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                 availabilityFilter === 'WAITLIST'
                   ? 'bg-[#0088EE] text-white shadow-xs'
                   : 'border border-slate-200 bg-white text-slate-600 hover:border-[#BAE0FF] hover:text-[#16243D]'
@@ -266,7 +273,7 @@ export function EventListPage() {
       </section>
 
       {/* Event Cards Grid */}
-      {upcomingEvents.length === 0 ? (
+      {allUpcomingCount === 0 ? (
         <div className="ct-card p-12 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EBF6FF] text-[#0088EE]">
             <Calendar className="h-6 w-6" />
@@ -285,7 +292,7 @@ export function EventListPage() {
             <span>Find My Ticket</span>
           </Link>
         </div>
-      ) : filteredEvents.length === 0 ? (
+      ) : totalItems === 0 ? (
         <div className="ct-card p-10 text-center">
           <p className="text-base font-bold text-[#16243D]">No matching events found</p>
           <p className="mt-1 text-sm text-slate-500">
@@ -294,15 +301,19 @@ export function EventListPage() {
           <button
             type="button"
             onClick={resetFilters}
-            className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#BAE0FF] bg-[#EBF6FF] px-4 py-2 text-sm font-semibold text-[#0088EE] transition hover:bg-[#DCEEFF]"
+            className="mt-4 inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#BAE0FF] bg-[#EBF6FF] px-4 py-2 text-sm font-semibold text-[#0088EE] transition hover:bg-[#DCEEFF]"
           >
             Reset filters
           </button>
         </div>
       ) : (
         <>
-          <div className="grid gap-5 sm:grid-cols-2">
-            {paginatedEvents.map((event) => {
+          <div
+            className={`grid gap-5 transition-opacity sm:grid-cols-2 ${
+              isFetching ? 'opacity-65' : 'opacity-100'
+            }`}
+          >
+            {events.map((event) => {
               const occupancyPct =
                 event.capacity > 0
                   ? Math.min(100, Math.round((event.confirmedCount / event.capacity) * 100))
@@ -395,9 +406,9 @@ export function EventListPage() {
           </div>
 
           <PaginationControls
-            currentPage={safePage}
+            currentPage={currentPage}
             totalPages={totalPages}
-            totalItems={filteredEvents.length}
+            totalItems={totalItems}
             pageSize={PAGE_SIZE}
             itemLabel="events"
             onPageChange={handlePageChange}

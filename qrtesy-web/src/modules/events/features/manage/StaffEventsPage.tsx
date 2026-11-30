@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   Calendar,
   CalendarCog,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Clock,
   Loader2,
@@ -20,6 +22,18 @@ import { ApiError } from '@/shared/types/api';
 import { eventsApi } from '../../api/eventsApi';
 import type { EventStatus, StaffEventItem } from '../../types/event.types';
 import { EventFormModal } from './EventFormModal';
+
+const PAGE_SIZE = 5;
+const STAFF_EVENTS_PAGE_STORAGE_KEY = 'qrtesy.staff.events.page';
+
+function readSavedPage(): number {
+  try {
+    const saved = Number(window.sessionStorage.getItem(STAFF_EVENTS_PAGE_STORAGE_KEY));
+    return Number.isInteger(saved) && saved >= 1 ? saved : 1;
+  } catch {
+    return 1;
+  }
+}
 
 function StatusBadge({ status }: { status: EventStatus }) {
   if (status === 'PUBLISHED') {
@@ -49,8 +63,8 @@ function StatusBadge({ status }: { status: EventStatus }) {
 function EventsListSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading events" className="space-y-4">
-      {[1, 2, 3].map((i) => (
-        <div key={i} className="ct-card space-y-4 p-5 sm:p-6">
+      {Array.from({ length: PAGE_SIZE }).map((_, idx) => (
+        <div key={idx} className="ct-card space-y-4 p-5 sm:p-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="space-y-2.5">
               <div className="flex items-center gap-2.5">
@@ -78,15 +92,31 @@ function EventsListSkeleton() {
 
 export function StaffEventsPage() {
   const queryClient = useQueryClient();
+  const [currentPage, setCurrentPage] = useState<number>(readSavedPage);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<StaffEventItem | null>(null);
   const [eventToClose, setEventToClose] = useState<StaffEventItem | null>(null);
   const [closeError, setCloseError] = useState<string | null>(null);
 
-  const { data: events, isLoading, isError } = useQuery({
-    queryKey: ['staff-events'],
-    queryFn: eventsApi.listStaffAll,
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(STAFF_EVENTS_PAGE_STORAGE_KEY, String(currentPage));
+    } catch {
+      // Ignore storage errors in restricted browser contexts
+    }
+  }, [currentPage]);
+
+  const { data, isLoading, isFetching, isError } = useQuery({
+    queryKey: ['staff-events', 'paginated', currentPage],
+    queryFn: () => eventsApi.listStaffPaginated(currentPage - 1, PAGE_SIZE),
+    placeholderData: keepPreviousData,
   });
+
+  useEffect(() => {
+    if (data && data.totalPages > 0 && currentPage > data.totalPages) {
+      setCurrentPage(data.totalPages);
+    }
+  }, [data, currentPage]);
 
   const closeMutation = useMutation({
     mutationFn: (eventId: string) => eventsApi.closeEvent(eventId),
@@ -130,6 +160,12 @@ export function StaffEventsPage() {
     setModalOpen(true);
   };
 
+  const events = data?.events ?? [];
+  const totalItems = data?.totalItems ?? 0;
+  const totalPages = Math.max(1, data?.totalPages ?? 1);
+  const startItem = totalItems === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const endItem = Math.min(currentPage * PAGE_SIZE, totalItems);
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -170,7 +206,7 @@ export function StaffEventsPage() {
 
       {isLoading ? (
         <EventsListSkeleton />
-      ) : (events ?? []).length === 0 ? (
+      ) : events.length === 0 ? (
         <div className="ct-card p-10 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EBF6FF] text-[#0088EE]">
             <Calendar className="h-6 w-6" />
@@ -189,101 +225,170 @@ export function StaffEventsPage() {
           </button>
         </div>
       ) : (
-        <div className="space-y-4">
-          {(events ?? []).map((event) => {
-            const fillPercent =
-              event.capacity > 0
-                ? Math.min(100, Math.round((event.occupiedCount / event.capacity) * 100))
-                : 0;
+        <>
+          <div className={`space-y-4 transition-opacity ${isFetching ? 'opacity-65' : 'opacity-100'}`}>
+            {events.map((event) => {
+              const fillPercent =
+                event.capacity > 0
+                  ? Math.min(100, Math.round((event.occupiedCount / event.capacity) * 100))
+                  : 0;
 
-            return (
-              <article key={event.id} className="ct-card space-y-4 p-5 sm:p-6">
-                <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <h2 className="text-base font-extrabold text-[#16243D] sm:text-lg">
-                        {event.title}
-                      </h2>
-                      <StatusBadge status={event.status} />
-                      {event.waitlistCount > 0 && (
-                        <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-                          +{event.waitlistCount} waitlisted
+              return (
+                <article key={event.id} className="ct-card space-y-4 p-5 sm:p-6">
+                  <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <h2 className="text-base font-extrabold text-[#16243D] sm:text-lg">
+                          {event.title}
+                        </h2>
+                        <StatusBadge status={event.status} />
+                        {event.waitlistCount > 0 && (
+                          <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                            +{event.waitlistCount} waitlisted
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-slate-600">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Calendar className="h-3.5 w-3.5 text-[#0088EE]" />
+                          {formatEventDate(event.startsAt)}
                         </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Clock className="h-3.5 w-3.5 text-[#0088EE]" />
+                          {formatTimeRange(event.startsAt, event.endsAt)}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 text-[#0088EE]" />
+                          {event.venue}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#16243D]">
+                          <Users className="h-3.5 w-3.5 text-[#0088EE]" />
+                          <span>
+                            {event.occupiedCount} / {event.capacity} seats ({fillPercent}%)
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Row Actions */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/staff/events/${event.id}/attendees`}
+                        className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#16243D] transition hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE]"
+                      >
+                        <ClipboardList className="h-3.5 w-3.5 text-[#0088EE]" />
+                        <span>Attendees</span>
+                      </Link>
+
+                      {event.status !== 'CLOSED' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(event)}
+                            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#16243D] transition hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE]"
+                          >
+                            <Pencil className="h-3.5 w-3.5 text-[#0088EE]" />
+                            <span>Edit</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCloseError(null);
+                              setEventToClose(event);
+                            }}
+                            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                          >
+                            <Lock className="h-3.5 w-3.5" />
+                            <span>Close</span>
+                          </button>
+                        </>
                       )}
                     </div>
+                  </div>
 
-                    <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-slate-600">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Calendar className="h-3.5 w-3.5 text-[#0088EE]" />
-                        {formatEventDate(event.startsAt)}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5 text-[#0088EE]" />
-                        {formatTimeRange(event.startsAt, event.endsAt)}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 text-[#0088EE]" />
-                        {event.venue}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#16243D]">
-                        <Users className="h-3.5 w-3.5 text-[#0088EE]" />
-                        <span>
-                          {event.occupiedCount} / {event.capacity} seats ({fillPercent}%)
+                  {/* Occupancy Bar */}
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        fillPercent >= 100 ? 'bg-amber-500' : 'bg-[#0088EE]'
+                      }`}
+                      style={{ width: `${fillPercent}%` }}
+                    />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* 5-Per-Page Server Pagination Controls */}
+          {totalItems > 0 && (
+            <div className="ct-card flex flex-col items-center justify-between gap-3 px-4 py-3.5 sm:flex-row sm:px-6">
+              <p className="text-xs text-slate-500">
+                Showing <span className="font-bold text-[#16243D]">{startItem}</span>–
+                <span className="font-bold text-[#16243D]">{endItem}</span> of{' '}
+                <span className="font-bold text-[#16243D]">{totalItems}</span> events
+              </p>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1 || isFetching}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#16243D] transition hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Previous</span>
+                </button>
+
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                    .filter(
+                      (page) =>
+                        page === 1 ||
+                        page === totalPages ||
+                        Math.abs(page - currentPage) <= 1,
+                    )
+                    .map((page, idx, arr) => {
+                      const prev = arr[idx - 1];
+                      const showEllipsis = prev !== undefined && page - prev > 1;
+                      return (
+                        <span key={page} className="inline-flex items-center gap-1">
+                          {showEllipsis && (
+                            <span className="px-1 text-xs font-semibold text-slate-400">…</span>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isFetching}
+                            onClick={() => setCurrentPage(page)}
+                            aria-current={page === currentPage ? 'page' : undefined}
+                            className={`min-h-[36px] min-w-[36px] cursor-pointer rounded-xl px-2.5 text-xs font-bold transition ${
+                              page === currentPage
+                                ? 'bg-[#0088EE] text-white shadow-2xs'
+                                : 'border border-slate-200 bg-white text-slate-600 hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE]'
+                            }`}
+                          >
+                            {page}
+                          </button>
                         </span>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Row Actions */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      to={`/staff/events/${event.id}/attendees`}
-                      className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#16243D] transition hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE]"
-                    >
-                      <ClipboardList className="h-3.5 w-3.5 text-[#0088EE]" />
-                      <span>Attendees</span>
-                    </Link>
-
-                    {event.status !== 'CLOSED' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(event)}
-                          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#16243D] transition hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE]"
-                        >
-                          <Pencil className="h-3.5 w-3.5 text-[#0088EE]" />
-                          <span>Edit</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCloseError(null);
-                            setEventToClose(event);
-                          }}
-                          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
-                        >
-                          <Lock className="h-3.5 w-3.5" />
-                          <span>Close</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
+                      );
+                    })}
                 </div>
 
-                {/* Occupancy Bar */}
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      fillPercent >= 100 ? 'bg-amber-500' : 'bg-[#0088EE]'
-                    }`}
-                    style={{ width: `${fillPercent}%` }}
-                  />
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages || isFetching}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#16243D] transition hover:border-[#BAE0FF] hover:bg-[#F8FBFF] hover:text-[#0088EE] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {/* Create / Edit Event Modal */}

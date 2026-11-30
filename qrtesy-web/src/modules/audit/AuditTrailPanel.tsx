@@ -15,11 +15,15 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatDateTime } from '@/shared/lib/dateTime';
+import {
+  AuditEventSelect,
+  type AuditFilterEvent,
+} from './components/AuditEventSelect';
 import { auditApi } from './auditApi';
 import type { AuditAction, AuditCategoryFilter } from './audit.types';
 
 interface AuditTrailPanelProps {
-  events: Array<{ id: string; title: string }>;
+  events: AuditFilterEvent[];
 }
 
 const PAGE_SIZE = 5;
@@ -146,7 +150,7 @@ export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
 
   return (
     <section className="ct-card space-y-5 p-5 sm:p-6">
-      {/* Header & Event Filter */}
+      {/* Header & Searchable Event Filter */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="flex items-start gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EBF6FF] text-[#0088EE]">
@@ -163,22 +167,14 @@ export function AuditTrailPanel({ events }: AuditTrailPanelProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filter audit logs by event"
-            value={selectedEventId}
-            onChange={(e) => {
-              setSelectedEventId(e.target.value);
+          <AuditEventSelect
+            events={events}
+            selectedEventId={selectedEventId}
+            onSelect={(eventId) => {
+              setSelectedEventId(eventId);
               setCurrentPage(1);
             }}
-            className="min-h-[40px] cursor-pointer rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#16243D] transition focus:border-[#0088EE] focus:bg-white focus:outline-none focus:ring-3 focus:ring-[#0088EE]/15"
-          >
-            <option value="">All Events</option>
-            {events.map((ev) => (
-              <option key={ev.id} value={ev.id}>
-                {ev.title}
-              </option>
-            ))}
-          </select>
+          />
 
           <button
             type="button"
