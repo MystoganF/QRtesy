@@ -31,10 +31,8 @@
 
 ### Demo Walkthrough Video
 
-> **Video Link:** *[Add your 3–5 minute YouTube / Loom / Google Drive walkthrough link here before final submission]*
->
-> Covers: mobile attendee registration, QR ticket pass & ticket lookup, live door camera check-in (`Checked in`, `Already checked in`, and `Invalid ticket`), full event waitlist entry, `#1` waitlist promotion, role separation (`ORGANIZER` vs. `DOOR_STAFF`), and audit log inspection.
-
+> **Video Link (With Subtitles):** *https://drive.google.com/file/d/1137-P8AqzbywDDaOAsHtT9TAVUdSCU02/view?usp=sharing*\
+> **Video Link (Without Subtitles):** *https://drive.google.com/file/d/1ZSTBlandUDaJbpmbp96-XKn3v_pt1qOF/view?usp=drive_link*
 ### Demo Staff Login Credentials
 
 | Role | Username | Password | Access Scope |
