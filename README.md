@@ -117,7 +117,7 @@ QRtesy/
 ### 1. Clone the Repository & Configure Environment Variables
 
 ```bash
-git clone [https://github.com/MystoganF/QRtesy.git](https://github.com/MystoganF/QRtesy.git)
+git clone https://github.com/MystoganF/QRtesy.git
 cd QRtesy
 ```
 
